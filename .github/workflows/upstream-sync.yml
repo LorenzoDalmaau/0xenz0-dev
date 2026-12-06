@@ -1,0 +1,120 @@
+name: Upstream Sync
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: develop
+          fetch-depth: 0
+
+      - name: Synchronize upstream
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch --no-tags origin
+          git fetch --no-tags \
+            https://github.com/Gentleman-Programming/gentle-shell-gpui.git \
+            main:refs/remotes/upstream/main
+
+          SOURCE=$(git rev-parse upstream/main)
+          MIRROR=$(git rev-parse origin/upstream-main)
+          BASE=$(git rev-parse origin/develop)
+
+          echo "Upstream: $SOURCE"
+          echo "Mirror:   $MIRROR"
+          echo "Develop:  $BASE"
+
+          if ! git merge-base --is-ancestor "$MIRROR" "$SOURCE"; then
+            echo "::error::Upstream history diverged. Manual review required."
+            exit 1
+          fi
+
+          if ! git diff --quiet "$MIRROR" "$SOURCE" -- .github/workflows/; then
+            echo "::error::Upstream workflows changed. Manual review required."
+            exit 1
+          fi
+
+          if [ "$MIRROR" != "$SOURCE" ]; then
+            git push --no-follow-tags origin \
+              "$SOURCE:refs/heads/upstream-main"
+          fi
+
+          if git merge-base --is-ancestor "$SOURCE" "$BASE"; then
+            echo "Already synchronized."
+            exit 0
+          fi
+
+          OPEN=$(gh pr list \
+            --base develop \
+            --state open \
+            --limit 100 \
+            --json headRefName \
+            --jq '[.[] | select(.headRefName | startswith("sync/upstream-"))] | length')
+
+          if [ "$OPEN" -gt 0 ]; then
+            echo "An upstream integration PR is already open."
+            exit 0
+          fi
+
+          BRANCH="sync/upstream-${SOURCE:0:12}-${BASE:0:12}"
+
+          git switch -c "$BRANCH" "$BASE"
+
+          if ! git merge --no-ff --no-commit "$SOURCE"; then
+            git merge --abort
+            echo "::error::Merge conflicts detected. Manual review required."
+            exit 1
+          fi
+
+          if ! git diff --cached --quiet -- .github/; then
+            git merge --abort
+            echo "::error::Repository automation changed. Manual review required."
+            exit 1
+          fi
+
+          git commit -m "chore(upstream): integrate ${SOURCE:0:12}"
+
+          if git ls-remote --exit-code --heads origin \
+            "refs/heads/$BRANCH"; then
+            git fetch --no-tags origin "$BRANCH"
+            git diff --quiet HEAD FETCH_HEAD
+            git merge-base --is-ancestor "$SOURCE" FETCH_HEAD
+            git merge-base --is-ancestor "$BASE" FETCH_HEAD
+          else
+            STATUS=$?
+            if [ "$STATUS" -ne 2 ]; then
+              exit "$STATUS"
+            fi
+            git push --no-follow-tags origin "$BRANCH"
+          fi
+
+          gh pr create \
+            --base develop \
+            --head "$BRANCH" \
+            --title "chore(upstream): integrate ${SOURCE:0:12}" \
+            --body "Automated upstream integration from Gentleman Programming. Source commit: $SOURCE. Review and quality gates required before merging."
