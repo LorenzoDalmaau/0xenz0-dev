@@ -236,7 +236,10 @@ impl Render for Workspace {
         // First-run screens keep their original full-window presentation.
         let workspace_modal = agents_session.is_some()
             || self.overlay.as_ref().is_some_and(|(overlay, _)| {
-                !matches!(overlay, Overlay::Onboarding(_) | Overlay::Welcome(_))
+                !matches!(
+                    overlay,
+                    Overlay::Onboarding(_) | Overlay::Welcome(_) | Overlay::Splash(_)
+                )
             });
         let scale = f32::from(window.rem_size()) / 16.;
         let window_px_at_100 = f32::from(window.viewport_size().width) / scale;
@@ -976,6 +979,7 @@ impl Render for Workspace {
                     // First-run screens still cover the whole window.
                     Overlay::Onboarding(view) => (view.clone().into_any_element(), true),
                     Overlay::Welcome(view) => (view.clone().into_any_element(), true),
+                    Overlay::Splash(view) => (view.clone().into_any_element(), true),
                 };
                 if full_window {
                     return view;

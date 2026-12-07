@@ -44,12 +44,15 @@ const WORD: &str = "Ready_";
 const SPARK: [&str; 5] = ["..#..", "..#..", "##o##", "..#..", "..#.."];
 /// A pixel bit.
 const BIT: [&str; 3] = ["###", "#o#", "###"];
-/// The sparks' magenta (Cyber Nexus Dark's secondary, #FF2DB2) and its core.
+/// The sparks' color, the theme's heading token (Cyber Nexus Dark's
+/// secondary magenta), and its brighter core.
 fn spark(alpha: f32) -> (Hsla, Hsla) {
-    (
-        hsla(322. / 360., 1.0, 0.59, alpha),
-        hsla(322. / 360., 1.0, 0.85, alpha),
-    )
+    let body = ui::champagne();
+    let core = Hsla {
+        l: body.l + (1. - body.l) * 0.6,
+        ..body
+    };
+    (body.opacity(alpha), core.opacity(alpha))
 }
 
 fn ease_out(t: f32) -> f32 {
@@ -192,8 +195,30 @@ fn word() -> impl IntoElement {
         }))
 }
 
+/// The glow's top color while the entrance plays (read when drawn, so it
+/// follows the active theme).
+pub(super) fn glow_top() -> Hsla {
+    ui::petal().opacity(0.18)
+}
+
+/// The entrance on `screen`, which then dissolves into the app.
+pub(super) fn play<E>(screen: E, config: BannerConfig) -> impl IntoElement
+where
+    E: ParentElement + Styled + IntoElement + 'static,
+{
+    screen.child(render(config)).with_animation(
+        "welcome-dissolve",
+        Animation::new(FINALE),
+        |el, t| {
+            let fade = ((t - DISSOLVE) / (1. - DISSOLVE)).clamp(0., 1.);
+            // Smoothstep: eases into the fade and out of it.
+            el.opacity(1. - fade * fade * (3. - 2. * fade))
+        },
+    )
+}
+
 /// The whole entrance.
-pub(super) fn render(config: BannerConfig) -> impl IntoElement {
+fn render(config: BannerConfig) -> impl IntoElement {
     v_flex()
         .size_full()
         .items_center()

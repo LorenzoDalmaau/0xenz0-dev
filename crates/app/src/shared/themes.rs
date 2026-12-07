@@ -913,9 +913,6 @@ impl TermColors {
 struct Resolved {
     palette: ui::Palette,
     term: TermColors,
-    /// The theme's `solid` flag, for effects that follow the theme (the
-    /// start banner tints itself in solid themes).
-    solid: bool,
     /// Nothing shows through the window ([`gentle_core::glass::opaque`]):
     /// [`window_background`].
     opaque: bool,
@@ -926,7 +923,6 @@ impl Resolved {
         Self {
             palette: ui::Palette::new(theme, glass),
             term: TermColors::new(theme),
-            solid: theme.solid,
             opaque: gentle_core::glass::opaque(
                 theme.solid || theme.oled,
                 glass.transparency.clamp(0., 1.),
@@ -990,13 +986,6 @@ pub fn palette<R>(read: impl FnOnce(&ui::Palette) -> R) -> R {
 pub fn term<R>(read: impl FnOnce(&TermColors) -> R) -> R {
     let active = ACTIVE.read().unwrap_or_else(|e| e.into_inner());
     read(&active.term)
-}
-
-/// Whether the active theme renders solid, non-glass surfaces (`"solid":
-/// true` in its file).
-pub fn solid() -> bool {
-    let active = ACTIVE.read().unwrap_or_else(|e| e.into_inner());
-    active.solid
 }
 
 /// The system backdrop the app's windows ask for: Windows' acrylic blur
