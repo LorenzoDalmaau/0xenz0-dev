@@ -610,10 +610,15 @@ mod disabled_tests {
     /// other test sees the variable.
     #[gpui_kit::test]
     fn skip_does_nothing_with_an_update_offered(cx: &mut TestAppContext) {
-        if std::env::var_os(SKIP_CHILD).is_some() {
+        if let Some(dir) = std::env::var_os(SKIP_CHILD) {
+            assert!(crate::shared::data_dir::overridden(), "not isolated");
+            assert_eq!(
+                crate::shared::data_dir::app(),
+                Some(std::path::PathBuf::from(dir)),
+                "the skip test is not using the parent's temporary folder"
+            );
             let offered = Status::Available(release("99.0.0"));
             cx.update(|cx| {
-                assert!(crate::shared::data_dir::overridden(), "not isolated");
                 start(None, cx);
                 set_status(offered.clone(), cx);
                 skip(cx);
@@ -624,8 +629,7 @@ mod disabled_tests {
         }
         let dir = temp_dir("disabled-skip");
         let cache = dir.join("app-update.json");
-        let before = "{\"checkedAt\":1,\"latest\":null,\"skipped\":null}
-";
+        let before = b"{\"checkedAt\":1,\"latest\":null,\"skipped\":null}\n";
         std::fs::write(&cache, before).unwrap();
         let name = format!(
             "{}::skip_does_nothing_with_an_update_offered",
@@ -634,21 +638,21 @@ mod disabled_tests {
         let run = std::process::Command::new(std::env::current_exe().unwrap())
             .args([name.as_str(), "--exact", "--nocapture"])
             .env("GENTLE_SHELL_GPUI_DATA_DIR", &dir)
-            .env(SKIP_CHILD, "1")
+            .env(SKIP_CHILD, &dir)
             .output()
             .unwrap();
-        let after = std::fs::read_to_string(&cache).ok();
-        let _ = std::fs::remove_dir_all(&dir);
-        let out = String::from_utf8_lossy(&run.stdout);
-        assert!(
-            out.contains("1 passed"),
-            "the isolated skip test did not pass:
-{out}"
-        );
+        let after = std::fs::read(&cache);
+        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(
-            after.as_deref(),
-            Some(before),
-            "skip changed app-update.json"
+            after.unwrap().as_slice(),
+            before,
+            "skip changed the temporary app-update.json"
+        );
+        let stdout = String::from_utf8_lossy(&run.stdout);
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            run.status.success() && stdout.contains("1 passed"),
+            "the isolated skip test did not pass:\n{stdout}\n{stderr}"
         );
     }
 }
