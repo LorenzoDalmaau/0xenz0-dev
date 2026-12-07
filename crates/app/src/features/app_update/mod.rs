@@ -8,6 +8,9 @@
 //!
 //! The cache and the "Skip this version" choice live in
 //! `<data dir>/gentle-shell-gpui/app-update.json`.
+//!
+//! 0xenz0-dev: the whole updater is off ([`ENABLED`]) until this fork has its
+//! own release pipeline; `scripts/check-identity.mjs` (R1, R2) keeps it so.
 
 use std::io;
 use std::path::PathBuf;
@@ -34,8 +37,11 @@ use relaunch::{remove_leftovers, spawn_relaunch};
 use release::{Outcome, platform_asset};
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
-pub const RELEASES_URL: &str =
-    "https://github.com/Gentleman-Programming/gentle-shell-gpui/releases";
+/// Off until this fork publishes its own releases: no check, no download, no
+/// file touched. Turning it on needs the release pipeline and a change to
+/// `scripts/check-identity.mjs` (rule R2) in the same pull request.
+pub const ENABLED: bool = false;
+pub const RELEASES_URL: &str = "https://github.com/LorenzoDalmaau/0xenz0-dev/releases";
 const SUMS: &str = "SHA256SUMS";
 /// The executable inside every archive (`.exe` on Windows).
 const BINARY: &str = "gentle-shell-gpui";
@@ -357,6 +363,9 @@ pub fn init(cx: &mut App) {
         status: Status::Idle,
         _job: Task::ready(()),
     });
+    if !ENABLED {
+        return;
+    }
     cx.background_executor()
         .spawn(async { remove_leftovers() })
         .detach();
@@ -368,7 +377,7 @@ pub fn init(cx: &mut App) {
 /// Ask GitHub (or, on startup, the six-hour cache). Startup failures stay
 /// quiet; a manual check reports them.
 pub fn check(manual: bool, cx: &mut App) {
-    if status(cx).busy() {
+    if !ENABLED || status(cx).busy() {
         return;
     }
     set_status(Status::Checking, cx);
@@ -395,6 +404,9 @@ pub fn check(manual: bool, cx: &mut App) {
 
 /// Download & install the offered release; only ever from a user's click.
 pub fn install(cx: &mut App) {
+    if !ENABLED {
+        return;
+    }
     let Some(release) = status(cx).installable().cloned() else {
         return;
     };
@@ -443,6 +455,9 @@ pub fn install(cx: &mut App) {
 
 /// "Skip this version": the startup check stays quiet until a newer one.
 pub fn skip(cx: &mut App) {
+    if !ENABLED {
+        return;
+    }
     let Some(release) = status(cx).installable().cloned() else {
         return;
     };
@@ -519,5 +534,38 @@ mod test_support {
         fs::create_dir_all(&macos).unwrap();
         fs::write(macos.join(BINARY), body).unwrap();
         bundle
+    }
+}
+
+#[cfg(test)]
+mod disabled_tests {
+    use gpui_kit::TestAppContext;
+
+    use super::install::old_exe;
+    use super::{ENABLED, Status, check, init, install, skip, status};
+
+    const _: () = assert!(
+        !ENABLED,
+        "the updater stays off until the fork's release pipeline"
+    );
+
+    #[gpui_kit::test]
+    fn the_disabled_updater_never_checks_installs_or_cleans(cx: &mut TestAppContext) {
+        // What `remove_leftovers` would delete: it must survive startup.
+        let leftover = old_exe(&std::env::current_exe().unwrap());
+        std::fs::write(&leftover, b"not ours to delete").unwrap();
+
+        cx.update(|cx| {
+            init(cx);
+            check(true, cx);
+            install(cx);
+            skip(cx);
+        });
+        cx.run_until_parked();
+
+        let kept = leftover.exists();
+        let _ = std::fs::remove_file(&leftover);
+        assert!(kept, "remove_leftovers ran with the updater disabled");
+        cx.update(|cx| assert_eq!(status(cx), &Status::Idle));
     }
 }
