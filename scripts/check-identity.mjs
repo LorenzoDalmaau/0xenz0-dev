@@ -11,6 +11,8 @@
 //       `pub const ENABLED: bool = false;` and nothing in the updater sets it true.
 //   R3  the app's data folder (shared/data_dir.rs) and cache folder
 //       (features/alerts/sound.rs) are `0xenz0-dev-shell`, never `gentle-shell-gpui`.
+//   R5  the executable is `0xenz0-dev-shell` (crates/app/Cargo.toml `[[bin]]`) and
+//       the window's app id is `dev.0xenz0.shell` (app/mod.rs), never upstream's.
 //
 // Exceptions live in scripts/identity.allow.json: {path, rule, reason}, one file
 // exempt from one rule. The updater folder can never be exempted: that path is
@@ -31,6 +33,11 @@ const SWITCH_ON = /\bENABLED\s*:\s*bool\s*=\s*true\b/;
 const OWN_FOLDER = '"0xenz0-dev-shell"';
 const UPSTREAM_FOLDER = '"gentle-shell-gpui"';
 const FOLDER_FILES = ["crates/app/src/shared/data_dir.rs", "crates/app/src/features/alerts/sound.rs"];
+const BIN_MANIFEST = "crates/app/Cargo.toml";
+const OWN_BIN = /^\[\[bin\]\]\r?\nname = "0xenz0-dev-shell"$/m;
+const APP_MOD = "crates/app/src/app/mod.rs";
+const OWN_APP_ID = 'app_id: Some("dev.0xenz0.shell"';
+const UPSTREAM_APP_ID = "dev.gentle-shell.gpui";
 
 const posix = (path) => path.split("\\").join("/");
 
@@ -91,6 +98,18 @@ export function check(root) {
     if (text.includes(UPSTREAM_FOLDER)) problems.push(`R3 ${path}: uses upstream's folder ${UPSTREAM_FOLDER}`);
     if (!text.includes(OWN_FOLDER)) problems.push(`R3 ${path}: does not use the app's own folder ${OWN_FOLDER}`);
   }
+
+  // R5: own executable name and app id.
+  if (!exempt(BIN_MANIFEST, "R5")) {
+    if (!existsSync(join(root, BIN_MANIFEST)) || !OWN_BIN.test(read(BIN_MANIFEST))) {
+      problems.push(`R5 ${BIN_MANIFEST}: the [[bin]] is not named "0xenz0-dev-shell"`);
+    }
+  }
+  if (!exempt(APP_MOD, "R5")) {
+    const text = existsSync(join(root, APP_MOD)) ? read(APP_MOD) : "";
+    if (text.includes(UPSTREAM_APP_ID)) problems.push(`R5 ${APP_MOD}: uses upstream's app id ${UPSTREAM_APP_ID}`);
+    if (!text.includes(OWN_APP_ID)) problems.push(`R5 ${APP_MOD}: the window's app id is not "dev.0xenz0.shell"`);
+  }
   return problems;
 }
 
@@ -101,5 +120,5 @@ if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
     console.error(`\n${problems.length} identity problem(s). See docs/fork-identity.md.`);
     process.exit(1);
   }
-  console.log("identity: ok (R1, R2, R3)");
+  console.log("identity: ok (R1, R2, R3, R5)");
 }

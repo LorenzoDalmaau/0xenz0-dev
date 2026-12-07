@@ -7,10 +7,10 @@ This fork (0xenz0-dev Shell) is based on Gentle Shell GPUI by Gentleman Programm
 | Stage | Contents | State |
 | --- | --- | --- |
 | BRD-02.1 | Own data and cache folders, app updater off, updater pointed at this repository, identity guard R1–R3 | Done |
-| BRD-02.2 | Executable `0xenz0-dev-shell(.exe)`, app id `dev.0xenz0.shell`, installer with its own AppId, `0xs` command, Linux launcher, guard R4–R6 | Pending |
-| BRD-02.3 | About and attribution, `NOTICE.md`, README, guard R7 | Pending |
+| BRD-02.2 | Executable `0xenz0-dev-shell(.exe)` with its own version info (CompanyName `0xenz0-dev`, ProductName `0xenz0-dev Shell`), window title and menu `0xenz0-dev Shell`, app id `dev.0xenz0.shell`, guard R5 | Done |
+| Out of scope | Installer, `0xs` command, Linux launcher and macOS bundle (personal use on Windows; the scope was cut on 2026-12-07) | Not planned |
 
-Until BRD-02.2 lands, the executable is still `gentle-shell-gpui(.exe)` and the Windows installer still uses upstream's AppId: **do not distribute builds or installers** of this fork. Redistribution also waits on verifying upstream's license text and copyright holder (upstream has no `LICENSE` file).
+The package is still `gentle-shell-gpui` (`cargo run -p gentle-shell-gpui`, `cargo build -p gentle-shell-gpui`); only the executable is renamed, to `target/<profile>/0xenz0-dev-shell(.exe)`. The Windows installer in `packaging/windows/` still carries upstream's AppId and names and is not used: **do not distribute builds or installers** of this fork. Redistribution also waits on verifying upstream's license text and copyright holder (upstream has no `LICENSE` file).
 
 ## What is isolated: the desktop app's own files
 
@@ -51,7 +51,7 @@ The upstream names are kept for compatibility: `GENTLE_SHELL_GPUI_DATA_DIR`, `GE
 - `check`, `install` and `skip` return without doing anything: no network request, no file written;
 - the title-bar badge never shows; Configuration → App shows "Updates are turned off in this build." instead of the "Check for updates" button.
 
-The release URLs (`RELEASES_URL`, the `releases/latest` API) and the User-Agent point at `LorenzoDalmaau/0xenz0-dev`, so even a switched-on updater would never reach upstream. The asset and binary names inside the updater still say `gentle-shell-gpui` until BRD-02.2.
+The release URLs (`RELEASES_URL`, the `releases/latest` API) and the User-Agent point at `LorenzoDalmaau/0xenz0-dev`, so even a switched-on updater would never reach upstream. The binary and asset names inside the disabled updater keep upstream's `gentle-shell-gpui` (and its tests); they only matter once this fork publishes its own releases.
 
 The tests in `app_update/mod.rs` (`disabled_tests`) fail if any gate is removed: startup keeps a `.old` file in a temporary folder and stays idle, a manual check stays idle, and install and skip change nothing even with an update offered. The skip test runs in a child process with its own temporary `GENTLE_SHELL_GPUI_DATA_DIR` and checks that `app-update.json` there is left byte for byte, so a missing gate fails without writing the user's data. `shared/data_dir.rs` and `features/alerts/sound.rs` test the effective folders (on Windows, against `%APPDATA%` and `%LOCALAPPDATA%`); rule R3 stays as the quick literal check. The updater may only be turned on by a pull request that brings this fork's own release pipeline and changes rule R2 in the same commit.
 
@@ -71,6 +71,7 @@ node --test scripts/check-identity.test.mjs
 | R1 | `Gentleman-Programming/gentle-shell-gpui` appears anywhere under `crates/app/src/features/app_update/` | BRD-02.1 |
 | R2 | `app_update/mod.rs` lacks `pub const ENABLED: bool = false;`, or anything in the updater sets `ENABLED: bool = true` | BRD-02.1 |
 | R3 | `shared/data_dir.rs` or `features/alerts/sound.rs` use `"gentle-shell-gpui"`, lack `"0xenz0-dev-shell"`, or are missing | BRD-02.1 |
+| R5 | `crates/app/Cargo.toml`'s `[[bin]]` is not `0xenz0-dev-shell`, or `app/mod.rs` uses `dev.gentle-shell.gpui` or lacks `app_id: Some("dev.0xenz0.shell"` | BRD-02.2 |
 
 Each new rule lands in the same commit as the change it protects. Exceptions go in `scripts/identity.allow.json` (`{path, rule, reason}`); the updater folder can never be exempted (the path is fixed in the script and such an entry fails the check). Upstream links outside these files (`upstream-sync.yml`, About's attribution, the frozen `launcher-v1.desktop`) are not checked by R1–R3.
 

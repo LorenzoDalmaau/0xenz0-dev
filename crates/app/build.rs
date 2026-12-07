@@ -10,7 +10,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
     {
-        println!("cargo:rustc-link-arg-bin=gentle-shell-gpui=/STACK:8388608");
+        println!("cargo:rustc-link-arg-bin=0xenz0-dev-shell=/STACK:8388608");
     }
     #[cfg(windows)]
     {
@@ -58,12 +58,12 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "Gentle Shell"
-      VALUE "FileDescription", "Gentle Shell"
+      VALUE "CompanyName", "0xenz0-dev"
+      VALUE "FileDescription", "0xenz0-dev Shell (based on Gentle Shell GPUI)"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "gentle-shell-gpui"
-      VALUE "OriginalFilename", "gentle-shell-gpui.exe"
-      VALUE "ProductName", "Gentle Shell"
+      VALUE "InternalName", "0xenz0-dev-shell"
+      VALUE "OriginalFilename", "0xenz0-dev-shell.exe"
+      VALUE "ProductName", "0xenz0-dev Shell"
       VALUE "ProductVersion", "{version}"
       VALUE "LegalCopyright", "MIT License"
     END
@@ -75,7 +75,7 @@ BEGIN
 END
 "#
     );
-    let path = PathBuf::from(env("OUT_DIR")).join("gentle-shell-gpui.rc");
+    let path = PathBuf::from(env("OUT_DIR")).join("0xenz0-dev-shell.rc");
     std::fs::write(&path, rc).expect("writing the resource script");
     embed_resource::compile(&path, embed_resource::NONE)
         .manifest_optional()

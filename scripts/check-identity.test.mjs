@@ -18,6 +18,8 @@ const MOD = "crates/app/src/features/app_update/mod.rs";
 const NETWORK = "crates/app/src/features/app_update/network.rs";
 const DATA = "crates/app/src/shared/data_dir.rs";
 const SOUND = "crates/app/src/features/alerts/sound.rs";
+const MANIFEST = "crates/app/Cargo.toml";
+const APP = "crates/app/src/app/mod.rs";
 
 const CLEAN = {
   [MOD]:
@@ -25,6 +27,8 @@ const CLEAN = {
   [NETWORK]: 'const LATEST_API: &str = "https://api.github.com/repos/LorenzoDalmaau/0xenz0-dev/releases/latest";\n',
   [DATA]: '_ => dirs::data_dir().map(|dir| dir.join("0xenz0-dev-shell")),\n',
   [SOUND]: 'let dir = dirs::cache_dir()?.join("0xenz0-dev-shell").join("sounds");\n',
+  [MANIFEST]: '[package]\r\nname = "gentle-shell-gpui"\r\n\r\n[[bin]]\r\nname = "0xenz0-dev-shell"\r\npath = "src/main.rs"\r\n',
+  [APP]: '            app_id: Some("dev.0xenz0.shell".into()),\n',
 };
 
 /** A clean project with `changes` applied (a `null` value removes the file), and an allow list. */
@@ -118,6 +122,25 @@ test("R3: upstream's cache folder fails", () => {
 
 test("R3: a deleted folder file fails instead of passing unseen", () => {
   fails(project({ [SOUND]: null }), /R3 .*sound\.rs: file missing/);
+});
+
+test("R5: upstream's executable name fails", () => {
+  fails(
+    project({ [MANIFEST]: '[package]\nname = "gentle-shell-gpui"\n\n[[bin]]\nname = "gentle-shell-gpui"\n' }),
+    /R5 crates\/app\/Cargo\.toml: the \[\[bin\]\] is not named "0xenz0-dev-shell"/,
+  );
+});
+
+test("R5: upstream's app id fails", () => {
+  fails(
+    project({ [APP]: '            app_id: Some("dev.gentle-shell.gpui".into()),\n' }),
+    /R5 crates\/app\/src\/app\/mod\.rs: uses upstream's app id/,
+  );
+});
+
+test("R5: a deleted manifest or app module fails instead of passing unseen", () => {
+  fails(project({ [MANIFEST]: null }), /R5 .*Cargo\.toml/);
+  fails(project({ [APP]: null }), /R5 .*app\/mod\.rs: the window's app id/);
 });
 
 test("allow list: an entry covering the updater fails, and does not hide R1", () => {
