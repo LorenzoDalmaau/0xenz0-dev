@@ -134,13 +134,13 @@ pub fn send(request: &OpenRequest) -> bool {
 fn read_record(path: &Path) -> Result<Record, String> {
     let unreadable = |error: &dyn std::fmt::Display| {
         format!(
-            "can't read the Gentle Shell app's record {}: {error}",
+            "can't read the 0xenz0-dev Shell app's record {}: {error}",
             path.display()
         )
     };
     let raw = std::fs::read_to_string(path).map_err(|error| match error.kind() {
         ErrorKind::NotFound => format!(
-            "no Gentle Shell app is recorded at {}: it isn't running, or it keeps its data \
+            "no 0xenz0-dev Shell app is recorded at {}: it isn't running, or it keeps its data \
              in another folder (set GENTLE_SHELL_GPUI_DATA_DIR to that folder)",
             path.display()
         ),
@@ -488,7 +488,7 @@ mod tests {
 
         let missing = super::browser_at(&path, &op, wait).unwrap_err();
         assert!(
-            missing.contains("no Gentle Shell app is recorded at"),
+            missing.contains("no 0xenz0-dev Shell app is recorded at"),
             "{missing}"
         );
         assert!(missing.contains("GENTLE_SHELL_GPUI_DATA_DIR"), "{missing}");
@@ -496,7 +496,7 @@ mod tests {
         std::fs::write(&path, "not json").unwrap();
         let unreadable = super::browser_at(&path, &op, wait).unwrap_err();
         assert!(
-            unreadable.starts_with("can't read the Gentle Shell app's record"),
+            unreadable.starts_with("can't read the 0xenz0-dev Shell app's record"),
             "{unreadable}"
         );
 

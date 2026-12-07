@@ -20,6 +20,17 @@ use crate::shared::ui;
 /// The theme used when nothing else is chosen (and the fallback for unknown names).
 pub const DEFAULT_THEME: &str = "Cyber Nexus Dark";
 
+/// 0xenz0-dev Shell: the label shown for upstream's own themes. `name` stays
+/// the identifier that settings and Pi's `settings.json` store.
+pub fn display_name(name: &str) -> &str {
+    match name {
+        "Gentle" => "0xenzo",
+        "Gentleman-Cute" => "0xenzo-Cute",
+        "Gentleman-Sexy" => "0xenzo-Sexy",
+        other => other,
+    }
+}
+
 /// Gentle Shell's themes, embedded so the app looks right before (or
 /// without) finding the installed `gentle-pi`; the installed files win.
 const EMBEDDED: &[&str] = &[
@@ -1445,6 +1456,18 @@ pub fn apply_fonts(fonts: Fonts, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upstream_themes_show_under_the_fork_name_and_keep_their_identifier() {
+        assert_eq!(display_name("Gentleman-Cute"), "0xenzo-Cute");
+        assert_eq!(display_name("Gentle"), "0xenzo");
+        assert_eq!(display_name(DEFAULT_THEME), DEFAULT_THEME);
+        assert!(
+            EMBEDDED
+                .iter()
+                .any(|t| t.contains("\"name\": \"Gentleman-Cute\""))
+        );
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()

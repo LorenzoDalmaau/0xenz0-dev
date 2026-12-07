@@ -408,7 +408,7 @@ pub fn check_setup(launcher: &Result<Launcher, String>, words: &Words) -> (Statu
     ) {
         Marker::Match { at } => (
             Status::Ok(format!(
-                "Gentle AI {} {} {}",
+                "0xenzo AI {} {} {}",
                 pin.as_deref().unwrap_or(&words.setup_companion),
                 words.setup_set_up_at,
                 at.get(..10).unwrap_or(&at)
