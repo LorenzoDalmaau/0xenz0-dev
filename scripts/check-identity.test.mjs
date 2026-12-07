@@ -102,8 +102,23 @@ test("R2: the switch removed, or the updater's mod.rs deleted, fails", () => {
   fails(project({ [MOD]: null }), /R2 .*missing/);
 });
 
+test("R3: upstream's data folder fails", () => {
+  fails(
+    project({ [DATA]: '_ => dirs::data_dir().map(|dir| dir.join("gentle-shell-gpui")),\n' }),
+    /R3 crates\/app\/src\/shared\/data_dir\.rs: uses upstream's folder/,
+  );
+});
 
+test("R3: upstream's cache folder fails", () => {
+  fails(
+    project({ [SOUND]: 'let dir = dirs::cache_dir()?.join("gentle-shell-gpui").join("sounds");\n' }),
+    /R3 .*sound\.rs: uses upstream's folder/,
+  );
+});
 
+test("R3: a deleted folder file fails instead of passing unseen", () => {
+  fails(project({ [SOUND]: null }), /R3 .*sound\.rs: file missing/);
+});
 
 test("allow list: an entry covering the updater fails, and does not hide R1", () => {
   const root = project(

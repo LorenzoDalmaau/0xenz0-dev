@@ -7,7 +7,7 @@
 //! app, and "Restart now" relaunches it once this process has quit.
 //!
 //! The cache and the "Skip this version" choice live in
-//! `<data dir>/gentle-shell-gpui/app-update.json`.
+//! `<data dir>/0xenz0-dev-shell/app-update.json`.
 //!
 //! 0xenz0-dev: the whole updater is off ([`ENABLED`]) until this fork has its
 //! own release pipeline; `scripts/check-identity.mjs` (R1, R2) keeps it so.

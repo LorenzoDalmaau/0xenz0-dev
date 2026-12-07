@@ -9,6 +9,8 @@
 //       crates/app/src/features/app_update/ (the updater talks to the fork only).
 //   R2  crates/app/src/features/app_update/mod.rs declares
 //       `pub const ENABLED: bool = false;` and nothing in the updater sets it true.
+//   R3  the app's data folder (shared/data_dir.rs) and cache folder
+//       (features/alerts/sound.rs) are `0xenz0-dev-shell`, never `gentle-shell-gpui`.
 //
 // Exceptions live in scripts/identity.allow.json: {path, rule, reason}, one file
 // exempt from one rule. The updater folder can never be exempted: that path is
@@ -26,6 +28,9 @@ const UPDATER_MOD = `${UPDATER}/mod.rs`;
 const UPSTREAM_REPO = /Gentleman-Programming\/gentle-shell-gpui/i;
 const KILL_SWITCH = /^pub const ENABLED: bool = false;$/m;
 const SWITCH_ON = /\bENABLED\s*:\s*bool\s*=\s*true\b/;
+const OWN_FOLDER = '"0xenz0-dev-shell"';
+const UPSTREAM_FOLDER = '"gentle-shell-gpui"';
+const FOLDER_FILES = ["crates/app/src/shared/data_dir.rs", "crates/app/src/features/alerts/sound.rs"];
 
 const posix = (path) => path.split("\\").join("/");
 
@@ -75,6 +80,17 @@ export function check(root) {
     problems.push(`R2 ${UPDATER_MOD}: missing \`pub const ENABLED: bool = false;\``);
   }
 
+  // R3: own data and cache folders.
+  for (const path of FOLDER_FILES) {
+    if (exempt(path, "R3")) continue;
+    if (!existsSync(join(root, path))) {
+      problems.push(`R3 ${path}: file missing, cannot confirm the app's own folder`);
+      continue;
+    }
+    const text = read(path);
+    if (text.includes(UPSTREAM_FOLDER)) problems.push(`R3 ${path}: uses upstream's folder ${UPSTREAM_FOLDER}`);
+    if (!text.includes(OWN_FOLDER)) problems.push(`R3 ${path}: does not use the app's own folder ${OWN_FOLDER}`);
+  }
   return problems;
 }
 
@@ -85,5 +101,5 @@ if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
     console.error(`\n${problems.length} identity problem(s). See docs/fork-identity.md.`);
     process.exit(1);
   }
-  console.log("identity: ok (R1, R2)");
+  console.log("identity: ok (R1, R2, R3)");
 }
