@@ -45,6 +45,11 @@ pub(super) fn app_section(cx: &App) -> Div {
             .on_click(move |_, _, cx| cx.open_url(&url))
     };
     let state: AnyElement = match &status {
+        app_update::Status::Idle if !app_update::ENABLED => line(
+            Tone::Info,
+            language::text(cx, "settings.updates.app.disabled"),
+        )
+        .into_any_element(),
         app_update::Status::Idle if app_update::is_dev(app_update::CURRENT) => line(
             Tone::Info,
             language::text(cx, "settings.updates.app.dev_checks_off"),
@@ -104,7 +109,7 @@ pub(super) fn app_section(cx: &App) -> Div {
                                 .text_color(ui::fg())
                                 .child(format!(
                                     "{tool} {version} {available}",
-                                    tool = "Gentle Shell",
+                                    tool = "0xenz0-dev Shell",
                                     version = release.version,
                                     available =
                                         language::text(cx, "settings.updates.card.available")
@@ -181,7 +186,7 @@ pub(super) fn app_section(cx: &App) -> Div {
                         .text_xs()
                         .child(Spinner::new().xsmall().color(ui::accent()))
                         .child(div().flex_1().text_color(ui::fg()).child(format!(
-                            "{} Gentle Shell {}…",
+                            "{} 0xenz0-dev Shell {}…",
                             language::text(cx, "settings.updates.app.downloading"),
                             release.version
                         )))
@@ -221,7 +226,7 @@ pub(super) fn app_section(cx: &App) -> Div {
             .text_color(ui::muted())
             .child(Spinner::new().xsmall().color(ui::accent()))
             .child(format!(
-                "{} Gentle Shell {}…",
+                "{} 0xenz0-dev Shell {}…",
                 language::text(cx, "settings.updates.app.verified"),
                 release.version
             ))
@@ -247,7 +252,7 @@ pub(super) fn app_section(cx: &App) -> Div {
                             .text_color(ui::fg())
                             .child(format!(
                                 "{tool} {version} {installed}",
-                                tool = "Gentle Shell",
+                                tool = "0xenz0-dev Shell",
                                 version = release.version,
                                 installed = language::text(cx, "settings.updates.app.installed")
                             )),
@@ -289,16 +294,18 @@ pub(super) fn app_section(cx: &App) -> Div {
         version(cx),
     ))
     .child(state)
-    .child(
-        actions().mt_2().child(
-            ActionButton::new("app-update-check")
-                .secondary()
-                .small()
-                .icon(Icon::new(IconName::RefreshCw))
-                .label(language::text(cx, "settings.updates.check"))
-                .loading(matches!(status, app_update::Status::Checking))
-                .disabled(status.busy())
-                .on_click(|_, _, cx| app_update::check(true, cx)),
-        ),
-    )
+    .when(app_update::ENABLED, |section| {
+        section.child(
+            actions().mt_2().child(
+                ActionButton::new("app-update-check")
+                    .secondary()
+                    .small()
+                    .icon(Icon::new(IconName::RefreshCw))
+                    .label(language::text(cx, "settings.updates.check"))
+                    .loading(matches!(status, app_update::Status::Checking))
+                    .disabled(status.busy())
+                    .on_click(|_, _, cx| app_update::check(true, cx)),
+            ),
+        )
+    })
 }

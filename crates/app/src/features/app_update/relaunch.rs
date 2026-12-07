@@ -65,9 +65,7 @@ pub(super) fn spawn_relaunch(target: &Path) -> io::Result<()> {
         .map(drop)
 }
 
-/// The previous exe a Windows update left behind.
-pub(super) fn remove_leftovers() {
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = fs::remove_file(old_exe(&exe));
-    }
+/// The previous exe a Windows update left behind next to `exe`.
+pub(super) fn remove_leftovers(exe: &Path) {
+    let _ = fs::remove_file(old_exe(exe));
 }

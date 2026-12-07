@@ -807,7 +807,7 @@ impl Render for ExplorerView {
                             .debug_selector(|| "explorer-open-agent".into())
                             .icon(Icon::new(IconName::Bot))
                             .label("Open here")
-                            .tooltip("Open Gentle Shell in this folder")
+                            .tooltip("Open 0xenzo Shell in this folder")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if !this.dir.as_os_str().is_empty() {
                                     cx.emit(ExplorerEvent::OpenAgent(this.dir.clone()))
@@ -858,7 +858,7 @@ impl Render for ExplorerView {
                                 [ui::key_button("explorer-agent", format!("{secondary} ↵"))
                                     .debug_selector(|| "explorer-agent".into())
                                     .on_click(cx.listener(|this, _, _, cx| this.open_agent(cx)))],
-                                "Gentle Shell",
+                                "0xenzo Shell",
                             ),
                             ui::hint(
                                 [ui::key_button("explorer-terminal", format!("{alt} ↵"))

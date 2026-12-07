@@ -36,7 +36,7 @@ use crate::features::sessions::{OpenTab, SessionsEvent, SessionsView};
 use crate::features::settings::{SettingsEvent, SettingsView};
 use crate::features::tower::TowerView;
 use crate::features::usage::{UsageEvent, UsageView};
-use crate::features::welcome::{WelcomeEvent, WelcomeView};
+use crate::features::welcome::{SplashDone, SplashView, WelcomeEvent, WelcomeView};
 use crate::features::workspaces::{
     self, Badge, LayoutPreset, LayoutProfiles, LayoutTool, SavedPane, SavedState, SavedTab,
     SavedWorkspace, TabLayout, ToolPlacement,
@@ -194,6 +194,8 @@ enum Overlay {
     Review(Entity<ReviewView>),
     Onboarding(Entity<OnboardingView>),
     Welcome(Entity<WelcomeView>),
+    /// 0xenz0-dev Shell: the entrance on a cold start after setup.
+    Splash(Entity<SplashView>),
 }
 
 struct Pane {
@@ -888,6 +890,9 @@ impl Workspace {
         if crate::features::setup::first_run() {
             this.open_welcome(None, window, cx);
         } else {
+            // 0xenz0-dev Shell: one Workspace per process, so this plays once
+            // per cold start, over the restored workspace.
+            this.open_splash(window, cx);
             let words = crate::features::setup::Words::read(cx);
             cx.spawn_in(window, async move |this, cx| {
                 // Not while the first agent's backend boots: on a cold disk the

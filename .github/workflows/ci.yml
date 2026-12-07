@@ -73,6 +73,23 @@ jobs:
       - name: Validate translations
         run: node scripts/check-locales.mjs
 
+  identity:
+    name: Identity Quality Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Test the identity guard
+        run: node --test scripts/check-identity.test.mjs
+
+      - name: Check product identity
+        run: node scripts/check-identity.mjs
+
   security:
     name: Dependency Security
     runs-on: ubuntu-latest

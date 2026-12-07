@@ -469,7 +469,7 @@ pub(super) fn rpc_load<K>(remote: &Remote<K>) -> Result<RpcLoad, String> {
     let Some(profiles) = remote.state(ConfigStore::Profiles) else {
         return Err(match remote.failure(ConfigStore::Profiles) {
             Some(failure) => format!("Cannot open agent profiles: {}", failure.message()),
-            None => "Gentle Shell has not sent the profiles store yet.".to_string(),
+            None => "0xenzo Shell has not sent the profiles store yet.".to_string(),
         });
     };
     let file = match (profiles.status, profiles.value.as_ref()) {
@@ -487,7 +487,7 @@ pub(super) fn rpc_load<K>(remote: &Remote<K>) -> Result<RpcLoad, String> {
     };
     let Some((file, drops)) = file else {
         return Err(
-            "Cannot open agent profiles because Gentle Shell reports its profiles store as invalid. Fix or remove profiles.json, then open Profiles again."
+            "Cannot open agent profiles because 0xenzo Shell reports its profiles store as invalid. Fix or remove profiles.json, then open Profiles again."
                 .to_string(),
         );
     };
@@ -583,7 +583,7 @@ fn read_only_summary<K>(remote: &Remote<K>) -> Option<String> {
     .collect();
     (trouble && !parts.is_empty()).then(|| {
         format!(
-            "Shown read-only from Gentle Shell — {}. Make default rewrites the routing.",
+            "Shown read-only from 0xenzo Shell — {}. Make default rewrites the routing.",
             parts.join(" · ")
         )
     })
@@ -599,7 +599,7 @@ pub(super) fn files_job_start<K>(remote: &mut Remote<K>) -> Result<ProfilesFile,
         return Err("Make default is already running; wait for it to finish.".to_string());
     }
     if remote.applying() {
-        return Err("Gentle Shell is still applying a profile; wait for it to finish.".to_string());
+        return Err("0xenzo Shell is still applying a profile; wait for it to finish.".to_string());
     }
     if remote.writing() {
         return Err(

@@ -1,8 +1,9 @@
-//! Gentle Shell's startup banner: the braille rose and the pixel "Gentle Shell"
-//! wordmark, drawn as real pixels instead of terminal glyphs. The art comes
-//! from the brand assets `gentle_rose.txt` and `gentle_shell_combo.txt` (and
-//! their `_color` versions for the rose's shading and the wordmark's two
-//! tones); palettes and `banner.json` semantics from gentle-pi
+//! The startup banner: a mark and a pixel wordmark, drawn as real pixels
+//! instead of terminal glyphs. Upstream Gentle Shell draws its braille rose
+//! and "Gentle Shell" (brand assets `gentle_rose.txt`, `gentle_shell_combo.txt`);
+//! 0xenz0-dev Shell swaps in its own art, a provisional pixel "0x" mark and
+//! "0xenz0-dev SHELL", and keeps the animation (`ROSE` names the mark).
+//! Palettes and `banner.json` semantics from gentle-pi
 //! `extensions/startup-banner.ts`.
 
 use std::path::Path;
@@ -14,60 +15,55 @@ use gpui_kit::*;
 use crate::shared::themes;
 
 const TEXT_LOGO: &[&str] = &[
-    "              ▄▄▄▀▀▀▀▀██                              ▄▄▀▄▄          ▄▄█▀▀▀██         ▄▄▀▄▄           ▄▄▀▄▄    ▄▄▀▄▄",
-    "          ▄▄█▀▀▒▒▒▒▒▄▄█▀▒                 ▄██     ▄▄█▀█▄█▀▒▒       ▄█▀▀▒▒▒▄█▀▒    ▄▄█▀█▄█▀▒▒      ▄▄█▀█▄█▀▒▄▄█▀█▄█▀▒▒",
-    "      ▄▄██▀▒▒▒▒▒▄▄▄▀▀▒▒▒▒           ▀▀▀▀██▀▀▀▀▀███▀█▄▀▀▒▒▒▒      ██▄▄▒▒▒▒▒▒▒   ▄██▀█▄▀▀▒▒▒▒    ▄██▀█▄▀▀▒▄██▀█▄▀▀▒▒▒▒",
-    "    ▄██▀▒▒▒▒     ▒▒▄▄█ ▄▄▄▀██ █▄▀█▄  ▄██▀▒▒▒▒▄██▀▀▀▄▄▄▀██          ▀▀▀██▄▄   ▄███▀▀▒▒▄▄▄▀██  ▄██▀▀▀▒▒ ▄██▀▀▀▒▒",
-    "   ██▀▒▒▒     ▄▄▄███▀▄██▄▄█▀ ██▒▄█▀▄██▀▒▒▒▄▄██▀▒▒▄██▄▄█▀▒       ▄▄     ▀██ ▄██▀▒██▒▄██▄▄█▀▄▄██▀▒▒▒ ▄▄██▀▒▒▄▄▄",
-    "    ▀█▄▄▄▄▄▀▀▀█▄▄███▄█▀▀▄▄▄▀██▒▒█▄▀▒██▄▄▀▀▀▒▀█▄▄██▀▀▄▄▄▀▀        ▀█▄▄▄▄█▀▀█▀▀▒▒██▄▄█▀▀▄▄▄▀▀▒▀█▄▄▀▀▀▒▀█▄▄▀▀▀▒",
-    "     ▒▄▄▄█▀▀▀█▄█▀▀▒▒▒▒▒  ▒▒▒▒▒ ▒▒▒▒▒ ▒▒ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒ ▒▒▒▒        ▒▀▀▀▀▒▒▒▒  ▒▒▒▒▒▒ ▒▒▒▒▒ ▒▒▒▒▒▒  ▒▒▒▒▒▒▒▒",
-    "  ▄▄▀▀ ▒▒▒▒▄██▀▒▒▒▒",
-    "▄█ ▒▒▒▄▄██▀▀▒▒▒▒",
-    " ▀▀▀▀▀▀▒▒▒▒▒▒",
-    "  ▒▒▒▒▒▒",
+    "  ██████▒                                                     ██████▒                       ██▒",
+    "██▒▒▒▒▒▒██▒                                                 ██▒▒▒▒▒▒██▒                     ██▒",
+    "██▒   ████▒ ██▒     ██▒   ██████▒   ████████▒   ██████████▒ ██▒   ████▒               ████████▒   ██████▒   ██▒     ██▒",
+    "██▒ ██▒▒██▒  ▒██▒ ██▒▒▒ ██▒▒▒▒▒▒██▒ ██▒▒▒▒▒▒██▒  ▒▒▒▒▒██▒▒▒ ██▒ ██▒▒██▒   ██████▒   ██▒▒▒▒▒▒██▒ ██▒▒▒▒▒▒██▒ ██▒     ██▒",
+    "████▒▒▒ ██▒    ▒██▒▒▒   ██████████▒ ██▒     ██▒     ██▒▒▒   ████▒▒▒ ██▒    ▒▒▒▒▒▒   ██▒     ██▒ ██████████▒ ██▒     ██▒",
+    "██▒▒▒   ██▒   ██▒▒██▒   ██▒▒▒▒▒▒▒▒▒ ██▒     ██▒   ██▒▒▒     ██▒▒▒   ██▒             ██▒     ██▒ ██▒▒▒▒▒▒▒▒▒  ▒██▒ ██▒▒▒",
+    " ▒██████▒▒▒ ██▒▒▒  ▒██▒  ▒██████▒   ██▒     ██▒ ██████████▒  ▒██████▒▒▒              ▒████████▒  ▒██████▒      ▒██▒▒▒",
+    "   ▒▒▒▒▒▒    ▒▒      ▒▒    ▒▒▒▒▒▒    ▒▒      ▒▒  ▒▒▒▒▒▒▒▒▒▒    ▒▒▒▒▒▒                  ▒▒▒▒▒▒▒▒    ▒▒▒▒▒▒        ▒▒",
+    "                                                                                         ▄▀▀▀▀▒█▒  █▒█▀▀▀▀▒█▒    █▒",
+    "                                                                                         ▀▄▄▄  █▄▄▄█▒█▄▄▄  █▒    █▒",
+    "                                                                                           ▒▒█▒█▒▒▒█▒█▒▒▒▒ █▒    █▒",
+    "                                                                                         ▀▀▀▀▒▒▀▒  ▀▒▀▀▀▀▀▒▀▀▀▀▀▒▀▀▀▀▀▒",
 ];
 
 const ROSE: &[&str] = &[
-    "            ⣠⣿⣿⣶⣶⣤⣤⣤⣤⣤⣤⣤⣀    ⢀⡀",
-    "         ⢀⣴⣾⣿⣿⠟⠝⢙⣙⣙⣙⣙⢙⣿⣷⢿⢿⢿⢿⢿⣿⣷⣄⡀",
-    "      ⣀⣠⣴⣿⣿⣿⠟⢡⣶⡿⠟⢟⡽⣿⣿⣿⣿⡟⢶⣤⣤⣄⣁⠁⠙⢿⣿⣦",
-    "   ⢀⣴⣿⣿⠅⣿⣿⣿⠅⢀⣿⠏ ⢰⡏⢹⢯⡤⢖⣯⣍⠻⡍⢻⡌⢽⣷⠄ ⢿⣿⡷⢶⣤⣤",
-    "⢀⣀⣴⣿⣿⣿⠟ ⠹⣿⣿  ⢻⣇ ⠘⠻⣦⣈⢙⣻⣿⣷⣾⡥⠜⢁⣼⠟⠁⢴⣿⡿⠁⢽⣿⣿⣄",
-    "⢻⣿⢿⣿⣿⣟⠅  ⠘⢿⣧ ⠘⠙⢦⣀  ⠙⠳⢤  ⢀⡴⠞⠛⠝⢀⣴⣿⠟  ⢽⣿⣿⢿⡆",
-    " ⣿⢝⢿⣿⣧⠁   ⢸⠍⠳⣄  ⠉⠓⠦⢄⢀⣀⣁⣤⣥⣤⣤⣶⠿⢿⡟⠁   ⣽⣿⢿⣽⡇",
-    " ⢿⣟⠝⢿⣿⣷⣄  ⠝⠕⠅⠈⠂ ⢀⡤⠖⠛⠉⠉⡁⣀   ⢀⠅⢽⠇  ⢀⣽⣿⣿⣿⠏",
-    " ⠈⠻⢷⣝⣝⣿⢿⢷⣤⣄    ⠴⠉⠄⢔⢴⢾⢿⢿⢿⢗⠔⠔⠄⠁ ⢁⢄⣵⣿⡿⠟⢉⢽⣷⡄",
-    "    ⠈⠉⠉⢿⡛⠿⢿⣿⣶⣤⣀⡁  ⠁⠁⠙⠅⠙⠁⠁⠁ ⣀⣴⣾⢿⠿⠛⠉ ⢤⣽⣿⣿⣇",
-    "       ⠈⢿⣧⡄ ⠁⠉⠛⠿⠿⢷⣶⣤⣀   ⢀⡴⠛⠉⠁ ⠁ ⢀⣴⢿⢿⣽⠟⠉⠁",
-    "         ⠙⠻⣷⣥⣄⢀    ⠈⠙⢷⡄ ⠁ ⢀⢄⣴⣴⢵⠿⢟⣭⣽⠟⠁",
-    "            ⢉⢙⣛⣿⠷⢤⣄⡀  ⢿⢠⠔⢓⣛⠿⠿⠷⠷⠟⠛⠉⠁",
-    "            ⠈⠙⠛⠛⠓⠒⢖⠙⠷⡄⢈⡴⠟⢅⢴⣶⣤⣤⠄",
-    "                   ⢷⡄⠱⢍⡤⠐⠉⠉⠉⠉",
-    "                   ⠈⣷ ⠍",
-    "                    ⣿⢄",
+    "    ⣿⣿⣿⡇⣿⣿⣿⡇⣿⣿⣿⡇",
+    "    ⠿⠿⠿⠇⠿⠿⠿⠇⠿⠿⠿⠇",
+    "⣿⣿⣿⡇            ⣿⣿⣿⡇",
+    "⠿⠿⠿⠇            ⠿⠿⠿⠇",
+    "⣿⣿⣿⡇        ⣿⣿⣿⡇⣿⣿⣿⡇    ⣿⣿⣿⡇            ⣿⣿⣿⡇",
+    "⠿⠿⠿⠇        ⠿⠿⠿⠇⠿⠿⠿⠇    ⠿⠿⠿⠇            ⠿⠿⠿⠇",
+    "⣿⣿⣿⡇    ⣿⣿⣿⡇    ⣿⣿⣿⡇        ⣿⣿⣿⡇    ⣿⣿⣿⡇",
+    "⠿⠿⠿⠇    ⠿⠿⠿⠇    ⠿⠿⠿⠇        ⠿⠿⠿⠇    ⠿⠿⠿⠇",
+    "⣿⣿⣿⡇⣿⣿⣿⡇        ⣿⣿⣿⡇            ⣿⣿⣿⡇",
+    "⠿⠿⠿⠇⠿⠿⠿⠇        ⠿⠿⠿⠇            ⠿⠿⠿⠇",
+    "⣿⣿⣿⡇            ⣿⣿⣿⡇        ⣿⣿⣿⡇    ⣿⣿⣿⡇",
+    "⠿⠿⠿⠇            ⠿⠿⠿⠇        ⠿⠿⠿⠇    ⠿⠿⠿⠇",
+    "    ⣿⣿⣿⡇⣿⣿⣿⡇⣿⣿⣿⡇        ⣿⣿⣿⡇            ⣿⣿⣿⡇",
+    "    ⠿⠿⠿⠇⠿⠿⠿⠇⠿⠿⠿⠇        ⠿⠿⠿⠇            ⠿⠿⠿⠇",
 ];
 
-/// Each rose cell's shade, `0` darkest to `9` lightest, from
-/// `gentle_rose_color.txt`: the cell's lightness over the base color's,
-/// `0.55 + 0.075 × shade` ([`shade_factor`]).
+/// Each mark cell's shade, `0` darkest to `9` lightest (lit from the top):
+/// the cell's lightness over the base color's, `0.55 + 0.075 × shade`
+/// ([`shade_factor`]).
 const ROSE_SHADE: &[&str] = &[
-    "            7767687656668    66",
-    "         678755455455555564566796",
-    "      6757654566556666656555433478",
-    "   687536652366 665666665565563 476675",
-    "3887663 465  65 56666666666666045563479",
-    "8656642  565 5666  666  656536566  35477",
-    " 835643   4566  6665666566655556   45367",
-    " 7435643  22266 66666653   0026  335556",
-    " 3866545555    26033454333300 2344555575",
-    "    666665655662  03222300 6565566 24468",
-    "       6755 356655555   66563 0 34347886",
-    "         776543    3656 3 33444344686",
-    "            76765553  5335555556780",
-    "            6965564445565346896",
-    "                   5532433565",
-    "                   36 2",
-    "                    62",
+    "    999999999999",
+    "    999999999999",
+    "9999            9999",
+    "9999            9999",
+    "8888        88888888    8888            8888",
+    "8888        88888888    8888            8888",
+    "8888    8888    8888        8888    8888",
+    "7777    7777    7777        7777    7777",
+    "77777777        7777            7777",
+    "77777777        7777            7777",
+    "6666            6666        6666    6666",
+    "6666            6666        6666    6666",
+    "    666666666666        6666            6666",
+    "    555555555555        5555            5555",
 ];
 
 /// Columns of space between the rose and the wordmark in the combo asset.
@@ -246,14 +242,15 @@ pub enum Palette {
 }
 
 impl Palette {
-    /// (rose, logo ink, logo shadow)
-    fn colors(self) -> (Rgba, Rgba, Rgba) {
-        let c = |r: u32, g: u32, b: u32| rgb((r << 16) | (g << 8) | b);
+    /// 0xenz0-dev Shell: the mark's color is the active theme's semantic
+    /// token for the palette `banner.json` chose (upstream used fixed RGB
+    /// triples), so the banner follows every theme, light or dark.
+    fn mark(self, p: &crate::shared::ui::Palette) -> Hsla {
         match self {
-            Self::Pink => (c(255, 118, 195), c(255, 118, 195), c(120, 45, 80)),
-            Self::Cyan => (c(95, 210, 255), c(105, 220, 255), c(25, 80, 100)),
-            Self::Yellow => (c(255, 210, 95), c(255, 215, 105), c(105, 75, 25)),
-            Self::Green => (c(110, 220, 145), c(120, 230, 150), c(30, 95, 50)),
+            Self::Pink => p.accent,
+            Self::Cyan => p.info,
+            Self::Yellow => p.warning,
+            Self::Green => p.success,
         }
     }
 }
@@ -268,18 +265,17 @@ impl Default for BannerConfig {
     }
 }
 
-/// A solid theme's banner colors: the rose blooms in `petal` (the theme's
-/// accent — what `ui::petal()` reads), the wordmark is written in its
-/// `fg`, and the shadow dims from the ink (like the fixed palettes: dimmer
-/// and grayer than the ink). Other themes keep the palette `banner.json`
-/// chose, so this only runs for solid ones.
-fn solid_colors(petal: Hsla, fg: Hsla) -> (Hsla, Hsla, Hsla) {
+/// The banner's colors in the active theme: the mark in `mark` (a semantic
+/// token, [`Palette::mark`]), the wordmark in the theme's `fg`, and its
+/// shadow grayer than the ink and most of the way to the `screen` behind
+/// it, so it stays a shadow on light themes as on dark ones.
+fn theme_colors(mark: Hsla, fg: Hsla, screen: Hsla) -> (Hsla, Hsla, Hsla) {
     let shadow = Hsla {
-        l: fg.l * 0.44,
+        l: fg.l + (screen.l - fg.l) * 0.56,
         s: fg.s * 0.45,
         ..fg
     };
-    (petal, fg, shadow)
+    (mark, fg, shadow)
 }
 
 /// `<config>/banner.json`, tolerant like the launcher's own read: missing or
@@ -375,17 +371,9 @@ fn lighten(color: Hsla, by: f32) -> Hsla {
 /// frames; with reduced motion the rose doesn't float at all.
 pub fn banner(config: BannerConfig, scale: f32, reveal: f32) -> impl IntoElement {
     let art = &*ART;
-    // A solid theme tints the banner in its own colors; every other theme
-    // keeps the palette banner.json chose (which stays read-only).
-    let (rose_base, ink, shadow) = if themes::solid() {
-        // The petal is the theme's accent (the same color; the palette only
-        // carries it under `accent`).
-        let (petal, fg) = themes::palette(|p| (p.accent, p.fg));
-        solid_colors(petal, fg)
-    } else {
-        let (rose_color, ink, shadow) = config.palette.colors();
-        (Hsla::from(rose_color), Hsla::from(ink), Hsla::from(shadow))
-    };
+    // Read when drawn, so a theme change repaints it in the new colors.
+    let (rose_base, ink, shadow) =
+        themes::palette(|p| theme_colors(config.palette.mark(p), p.fg, p.screen));
     let logo_size = size(
         px(art.logo_size.0 as f32 * scale),
         px(art.logo_size.1 as f32 * scale),
@@ -520,12 +508,15 @@ mod tests {
         // Crossing the blank takes longer than writing a pixel.
         assert!(at[3] - at[2] > 3.0 * (at[2] - at[1]), "{at:?}");
 
-        // The real wordmark: "Gentle" is done before "Shell" starts.
-        let gentle = ART.logo.iter().filter(|p| !p.shadow && p.x < 50);
-        let shell = ART.logo.iter().filter(|p| !p.shadow && p.x > 70);
-        let gentle_end = gentle.map(|p| p.at).fold(0f32, f32::max);
-        let shell_start = shell.map(|p| p.at).fold(1f32, f32::min);
-        assert!(gentle_end < shell_start, "{gentle_end} vs {shell_start}");
+        // The real wordmark: "0x" is done before "dev" starts.
+        let first = ART.logo.iter().filter(|p| !p.shadow && p.x < 22);
+        let last = ART
+            .logo
+            .iter()
+            .filter(|p| !p.shadow && p.x > 84 && p.y < 14);
+        let first_end = first.map(|p| p.at).fold(0f32, f32::max);
+        let last_start = last.map(|p| p.at).fold(1f32, f32::min);
+        assert!(first_end < last_start, "{first_end} vs {last_start}");
     }
 
     #[test]
@@ -538,7 +529,7 @@ mod tests {
     #[test]
     fn art_decodes_to_pixels() {
         let art = &*ART;
-        assert_eq!(art.logo_size.1, 22);
+        assert_eq!(art.logo_size.1, 24);
         assert!(art.logo_size.0 > 100);
         assert!(art.logo.iter().any(|p| p.shadow) && art.logo.iter().any(|p| !p.shadow));
         // `⣿` sets all eight dots.
@@ -560,17 +551,24 @@ mod tests {
     }
 
     #[test]
-    fn solid_banner_colors_bloom_the_rose_and_dim_the_shadow_from_the_ink() {
+    fn banner_colors_follow_the_theme_and_the_shadow_sits_between_ink_and_screen() {
         use gpui_kit::hsla;
-        let petal = hsla(330. / 360., 0.85, 0.62, 1.);
-        let fg = hsla(240. / 360., 0.03, 0.93, 1.);
-        // The rose blooms in the petal passed in, the wordmark is written in
-        // the fg, and the shadow dims from the ink.
-        let (rose, ink, shadow) = super::solid_colors(petal, fg);
-        assert_eq!((rose.h, rose.s, rose.l), (petal.h, petal.s, petal.l));
-        assert_eq!((ink.h, ink.s, ink.l), (fg.h, fg.s, fg.l));
-        assert!((shadow.l - fg.l * 0.44).abs() < 1e-5);
-        assert!((shadow.s - fg.s * 0.45).abs() < 1e-5);
+        let mark = hsla(187. / 360., 1., 0.5, 1.);
+        for (fg, screen) in [
+            // Dark theme: light ink on a dark screen.
+            (hsla(240. / 360., 0.03, 0.95, 1.), hsla(0., 0., 0.03, 1.)),
+            // Light theme: dark ink on a light screen.
+            (hsla(0., 0., 0.12, 1.), hsla(0., 0., 0.97, 1.)),
+        ] {
+            let (rose, ink, shadow) = super::theme_colors(mark, fg, screen);
+            assert_eq!(rose, mark);
+            assert_eq!(ink, fg);
+            let (lo, hi) = (fg.l.min(screen.l), fg.l.max(screen.l));
+            assert!(lo < shadow.l && shadow.l < hi, "{shadow:?}");
+            // Closer to the screen than to the ink, but not lost in it.
+            assert!((shadow.l - screen.l).abs() < (shadow.l - fg.l).abs());
+            assert!((shadow.l - screen.l).abs() > 0.3);
+        }
     }
 
     #[test]

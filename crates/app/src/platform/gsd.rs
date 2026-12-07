@@ -128,7 +128,7 @@ pub fn install() -> Result<String, String> {
     let path = shim_path().ok_or("This system has no home or app data folder.")?;
     if path.exists() && !is_ours(&path) {
         return Err(format!(
-            "{} already exists and isn't Gentle Shell Desktop's; remove it first.",
+            "{} already exists and isn't 0xenz0-dev Shell's; remove it first.",
             path.display()
         ));
     }

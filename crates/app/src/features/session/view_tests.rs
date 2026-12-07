@@ -968,14 +968,14 @@ fn the_session_feed_drives_the_todo_list_and_the_command_menu(cx: &mut TestAppCo
         assert!(matches!(
             view.transcript.items.last(),
             Some(gentle_core::transcript::Item::Notice { text, .. })
-                if text == "/tree is coming soon to Gentle Desktop."
+                if text == "/tree is coming soon to 0xenz0-dev Shell."
         ));
         view.run_prompt("/gentle:future-terminal args".into(), cx);
         assert_eq!(view.transcript.items.len(), before + 2);
         assert!(matches!(
             view.transcript.items.last(),
             Some(gentle_core::transcript::Item::Notice { text, .. })
-                if text == "/gentle:future-terminal is coming soon to Gentle Desktop."
+                if text == "/gentle:future-terminal is coming soon to 0xenz0-dev Shell."
         ));
     });
     type_in_composer(&view, cx, "/gentle:future-terminal");
