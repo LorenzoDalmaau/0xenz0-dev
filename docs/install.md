@@ -68,7 +68,9 @@ On startup (at most every 6 hours) the app checks this repo's GitHub releases an
 - Windows: the old exe is kept as `gentle-shell-gpui.exe.old` until the next start.
 - Linux: the binary is replaced in place, keeping its permissions.
 
-The check cache and the skipped version are in `<data dir>/gentle-shell-gpui/app-update.json`.
+The check cache and the skipped version are in `<data dir>/0xenz0-dev-shell/app-update.json`.
+
+**0xenz0-dev:** this fork ships with the app updater turned off (no check, no download, no file touched) until it has its own release pipeline; Configuration → App says so. See [`fork-identity.md`](fork-identity.md).
 
 <a id="packages-and-releases"></a>
 
