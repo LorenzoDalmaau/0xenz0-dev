@@ -2644,7 +2644,7 @@
   "setup.error.write_into": "No se pudo escribir en",
   "setup.download.downloading": "Descargando",
   "setup.download.verified": "Checksum verificado. Descomprimiendo…",
-  "setup.download.no_checksums": "Este release no publica checksums. Descomprimiendo…",
+  "setup.download.no_checksums": "no publica checksums; no se instala una descarga sin verificar.",
   "setup.download.create_file": "No se pudo crear el archivo de descarga:",
   "setup.download.restart": "No se pudo reiniciar la descarga:",
   "setup.download.write": "No se pudo escribir la descarga:",

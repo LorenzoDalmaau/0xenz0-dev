@@ -2644,7 +2644,7 @@
   "setup.error.write_into": "Couldn't write into",
   "setup.download.downloading": "Downloading",
   "setup.download.verified": "Checksum verified. Unpacking…",
-  "setup.download.no_checksums": "This release publishes no checksums. Unpacking…",
+  "setup.download.no_checksums": "publishes no checksums; refusing to install an unverified download.",
   "setup.download.create_file": "Couldn't create the download file:",
   "setup.download.restart": "Couldn't restart the download:",
   "setup.download.write": "Couldn't write the download:",
