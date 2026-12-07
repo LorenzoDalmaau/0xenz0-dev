@@ -1510,6 +1510,7 @@
   "files.changes.commit": "Commit",
   "files.changes.write_message_why": "Write the message from the staged diff with Gentle Shell",
   "files.changes.amend_last": "Amend last commit",
+  "files.changes.amend_target_changed": "The last commit changed, so Amend was turned off. Turn it on again to amend the new one.",
   "files.changes.file.one": "file",
   "files.changes.file.other": "files",
   "files.changes.nothing_staged": "Nothing staged",

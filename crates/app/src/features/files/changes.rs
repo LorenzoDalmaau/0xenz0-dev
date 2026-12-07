@@ -114,6 +114,13 @@ impl Repo {
     }
 }
 
+/// What Amend rewrites: the commit at HEAD of `toplevel` when it was turned on.
+#[derive(Clone, Debug, PartialEq)]
+struct AmendTarget {
+    toplevel: PathBuf,
+    head: String,
+}
+
 /// One row of the virtualized list; every kind is [`ROW_HEIGHT`] tall.
 enum Line {
     Header {
@@ -164,7 +171,15 @@ pub struct ChangesView {
     summary: Entity<InputState>,
     description: Entity<TextareaState>,
     stash_message: Entity<InputState>,
-    amend: bool,
+    /// While Amend is on: the work tree and the commit (its HEAD then) it
+    /// rewrites. Moving to another work tree, or HEAD moving, turns it off.
+    amend: Option<AmendTarget>,
+    /// Bumped whenever the work tree shown changes; results of commits,
+    /// messages and operations started on an earlier one are dropped.
+    context: u64,
+    /// Amend's draft belongs to the context it was written in: cleared at the
+    /// next chance with a window ([`Self::settle_draft`]).
+    clear_draft: bool,
     generating: bool,
     /// What a running commit/push is doing, for the status line: a text key.
     busy: Option<&'static str>,
@@ -237,7 +252,9 @@ impl ChangesView {
             summary,
             description,
             stash_message,
-            amend: false,
+            amend: None,
+            context: 0,
+            clear_draft: false,
             generating: false,
             busy: None,
             error: None,
@@ -327,11 +344,36 @@ impl ChangesView {
         }
     }
 
+    /// Where operations run: the work tree read last, unless another one is
+    /// shown now and its first read hasn't landed (nothing acts until then).
     fn toplevel(&self) -> Option<PathBuf> {
-        self.repo
-            .as_ref()?
+        let repo = self.repo.as_ref()?.as_ref()?;
+        self.worktree
             .as_ref()
-            .map(|repo| repo.toplevel.clone())
+            .is_none_or(|shown| *shown == repo.toplevel)
+            .then(|| repo.toplevel.clone())
+    }
+
+    /// Leave the current context (another work tree, or Amend's commit gone):
+    /// Amend turns off, its draft goes, and a message being written for the
+    /// old context is dropped.
+    fn leave_context(&mut self) {
+        self.context += 1;
+        if self.amend.take().is_some() {
+            self.clear_draft = true;
+        }
+        self.generating = false;
+        self._generate = Task::ready(());
+    }
+
+    /// Clear Amend's draft once a window is at hand (see [`Self::clear_draft`]).
+    fn settle_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.clear_draft) {
+            self.summary
+                .update(cx, |state, cx| state.set_value("", window, cx));
+            self.description
+                .update(cx, |state, cx| state.set_value("", window, cx));
+        }
     }
 
     /// Show the work tree at `toplevel`: the root's, or (`other`) another
@@ -346,6 +388,7 @@ impl ChangesView {
         if moved {
             // An error from the work tree shown before is not this one's.
             self.error = None;
+            self.leave_context();
             if self.visible {
                 self.refresh(cx);
             }
@@ -382,6 +425,17 @@ impl ChangesView {
             })
         {
             return;
+        }
+        // Amend rewrites the commit it was turned on for, never a newer HEAD.
+        let amend_gone = self.amend.as_ref().is_some_and(|target| {
+            repo.as_ref().is_some_and(|repo| {
+                repo.toplevel == target.toplevel
+                    && repo.tree.branch.oid.as_deref() != Some(target.head.as_str())
+            })
+        });
+        if amend_gone {
+            self.leave_context();
+            self.error = Some(language::text(cx, "files.changes.amend_target_changed"));
         }
         let before = self.change_count();
         self.repo = Some(repo);
@@ -523,6 +577,7 @@ impl ChangesView {
             return;
         };
         let root = self.root.clone();
+        let context = self.context;
         cx.spawn(async move |this, cx| {
             let (result, tree) = cx
                 .background_executor()
@@ -533,7 +588,9 @@ impl ChangesView {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.error = result.err();
+                if this.context == context {
+                    this.error = result.err();
+                }
                 this.apply(tree, cx);
                 cx.notify();
             });
@@ -768,12 +825,13 @@ impl ChangesView {
     fn commit_button(&self, cx: &App) -> CommitButton {
         let (changes, staged) = self.counts();
         let summary = !self.summary.read(cx).value().trim().is_empty();
-        CommitButton::new(changes, staged, summary, self.amend)
+        CommitButton::new(changes, staged, summary, self.amend.is_some())
     }
 
     /// Cmd/Ctrl+Enter: commit, or write the message first when the summary
     /// is still empty.
     fn primary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settle_draft(window, cx);
         match self.commit_button(cx).submit() {
             Submit::Commit => self.commit(false, window, cx),
             Submit::Generate => self.generate(window, cx),
@@ -785,18 +843,24 @@ impl ChangesView {
         if self.busy.is_some() {
             return;
         }
+        self.settle_draft(window, cx);
         let Some(toplevel) = self.toplevel() else {
             return;
         };
+        // Amend acts only on the work tree it was turned on in.
+        let amend = match &self.amend {
+            Some(target) if target.toplevel != toplevel => return,
+            target => target.as_ref().map(|target| target.head.clone()),
+        };
         let summary = self.summary_text(cx);
-        if summary.is_empty() && !self.amend {
+        if summary.is_empty() && amend.is_none() {
             self.error = Some(language::text(cx, "files.changes.no_summary"));
             cx.notify();
             return;
         }
         let description = self.description.read(cx).value().to_string();
-        let amend = self.amend;
         let root = self.root.clone();
+        let context = self.context;
         self.busy = Some(if push {
             "files.changes.committing_push"
         } else {
@@ -810,8 +874,8 @@ impl ChangesView {
                 .background_executor()
                 .spawn(async move {
                     let mut committed = false;
-                    let result =
-                        git::commit(&toplevel, &summary, &description, amend).and_then(|()| {
+                    let result = git::commit(&toplevel, &summary, &description, amend.as_deref())
+                        .and_then(|()| {
                             committed = true;
                             if push {
                                 git::push(&toplevel).map_err(|e| format!("{push_failed} {e}"))
@@ -825,9 +889,14 @@ impl ChangesView {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = None;
+                // The box now belongs to another work tree: keep its draft.
+                if this.context != context {
+                    this.apply(tree, cx);
+                    return;
+                }
                 this.error = result.err();
                 if committed {
-                    this.amend = false;
+                    this.amend = None;
                     this.summary
                         .update(cx, |state, cx| state.set_value("", window, cx));
                     this.description
@@ -843,18 +912,24 @@ impl ChangesView {
         if self.generating {
             return;
         }
+        self.settle_draft(window, cx);
         let Some(toplevel) = self.toplevel() else {
             return;
         };
         self.generating = true;
         self.error = None;
         cx.notify();
+        let context = self.context;
         self._generate = cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { generate_message(&toplevel) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // Written from another work tree's staged diff.
+                if this.context != context {
+                    return;
+                }
                 this.generating = false;
                 match result {
                     Ok((summary, description)) => {
@@ -872,23 +947,37 @@ impl ChangesView {
 
     /// Amending with empty fields starts from the last commit's message.
     fn toggle_amend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.amend = !self.amend;
+        self.settle_draft(window, cx);
         cx.notify();
-        let empty =
-            self.summary_text(cx).is_empty() && self.description.read(cx).value().trim().is_empty();
-        let Some(toplevel) = self.toplevel().filter(|_| self.amend && empty) else {
+        if self.amend.take().is_some() {
+            return;
+        }
+        // The commit to rewrite is HEAD of the work tree shown, as last read.
+        let target = self.toplevel().and_then(|toplevel| {
+            let head = self.repo.as_ref()?.as_ref()?.tree.branch.oid.clone()?;
+            Some(AmendTarget { toplevel, head })
+        });
+        let Some(target) = target else {
             return;
         };
+        self.amend = Some(target.clone());
+        let empty =
+            self.summary_text(cx).is_empty() && self.description.read(cx).value().trim().is_empty();
+        if !empty {
+            return;
+        }
         cx.spawn_in(window, async move |this, cx| {
+            let AmendTarget { toplevel, head } = target.clone();
             let message = cx
                 .background_executor()
-                .spawn(async move { git::last_commit_message(&toplevel) })
+                .spawn(async move { git::last_commit_message(&toplevel, &head) })
                 .await;
             let Some((summary, description)) = message else {
                 return;
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.amend && this.summary_text(cx).is_empty() {
+                // Only into the box of the Amend that asked for it.
+                if this.amend.as_ref() == Some(&target) && this.summary_text(cx).is_empty() {
                     this.summary
                         .update(cx, |state, cx| state.set_value(summary, window, cx));
                     this.description
@@ -1458,7 +1547,7 @@ impl ChangesView {
             // Nothing to commit: the commit box steps aside, and Amend (once
             // there is a commit to amend) brings it back with the last
             // message.
-            let amend = (!self.amend && repo.tree.branch.oid.is_some()).then(|| {
+            let amend = (self.amend.is_none() && repo.tree.branch.oid.is_some()).then(|| {
                 ActionButton::new("changes-amend-last")
                     .ghost()
                     .small()
@@ -1517,7 +1606,7 @@ impl ChangesView {
     /// amending (which may only rewrite the message) and while a commit runs.
     fn shows_commit(&self) -> bool {
         matches!(self.repo, Some(Some(_)))
-            && (self.change_count() > 0 || self.amend || self.busy.is_some())
+            && (self.change_count() > 0 || self.amend.is_some() || self.busy.is_some())
     }
 
     /// Git's last complaint, under the commit box (or alone, when the box
@@ -1594,7 +1683,7 @@ impl ChangesView {
             CommitButton::NothingToCommit => language::text(cx, "files.changes.clean"),
         };
         let weak = cx.entity().downgrade();
-        let amend = self.amend;
+        let amend = self.amend.is_some();
         let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
             let on = |action: fn(&mut Self, &mut Window, &mut Context<Self>)| {
                 let weak = weak.clone();
@@ -1739,6 +1828,7 @@ impl ChangesView {
 
 impl Render for ChangesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.settle_draft(window, cx);
         // The sidebar slot paints the glass; no fill here.
         let ctx = if crate::shared::vim_keys::enabled(cx) {
             "GentleChanges vim"
@@ -1886,8 +1976,8 @@ fn parse_commit_message(reply: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ChangeGroup, ChangesView, Line, Repo, parse_commit_message, read_group_by_folder,
-        write_group_by_folder,
+        AmendTarget, ChangeGroup, ChangesView, Line, Repo, parse_commit_message,
+        read_group_by_folder, write_group_by_folder,
     };
     use gentle_core::git::status::parse_status_v2;
 
@@ -2008,6 +2098,88 @@ mod tests {
                 view.apply(Some(repo(&root, "root.txt")), cx);
                 assert_eq!(files(view), ["Untracked root.txt"]);
                 assert_eq!(view.location(cx), None);
+            });
+        });
+    }
+
+    /// A clean work tree at `toplevel` whose HEAD is `oid`.
+    fn clean_repo(toplevel: &std::path::Path, oid: &str) -> Repo {
+        Repo {
+            toplevel: toplevel.to_path_buf(),
+            tree: parse_status_v2(&format!("# branch.oid {oid}\0# branch.head main\0")),
+            repository: None,
+            stashes: 0,
+        }
+    }
+
+    #[gpui::test]
+    fn amend_stays_with_its_worktree_and_drops_its_draft_on_a_move(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let root = std::env::temp_dir().join("shop");
+        let linked = std::env::temp_dir().join("shop.worktrees").join("login");
+        let (view, cx) =
+            cx.add_window_view(|window, cx| ChangesView::new(root.clone(), window, cx));
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                // Hidden, so no git runs on these made-up folders.
+                view.visible = false;
+                view.apply(Some(clean_repo(&root, "aaaa")), cx);
+                // A draft already written: Amend reads no message, so no git.
+                view.summary
+                    .update(cx, |state, cx| state.set_value("fix: root", window, cx));
+                view.toggle_amend(window, cx);
+                assert_eq!(
+                    view.amend,
+                    Some(AmendTarget {
+                        toplevel: root.clone(),
+                        head: "aaaa".into()
+                    })
+                );
+                assert_eq!(view.toplevel(), Some(root.clone()));
+
+                view.show_worktree(linked.clone(), true, cx);
+                assert_eq!(view.amend, None);
+                // The root's read is still the last one: nothing may act on it.
+                assert_eq!(view.toplevel(), None);
+                view.settle_draft(window, cx);
+                assert_eq!(view.summary_text(cx), "");
+
+                view.apply(Some(clean_repo(&linked, "bbbb")), cx);
+                assert_eq!(view.toplevel(), Some(linked.clone()));
+                assert_eq!(view.amend, None);
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn amend_turns_off_when_head_moves_under_it(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(gpui_kit::init);
+        let root = std::env::temp_dir().join("shop");
+        let (view, cx) =
+            cx.add_window_view(|window, cx| ChangesView::new(root.clone(), window, cx));
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.visible = false;
+                view.apply(Some(clean_repo(&root, "aaaa")), cx);
+                view.summary
+                    .update(cx, |state, cx| state.set_value("fix: old", window, cx));
+                view.toggle_amend(window, cx);
+                assert!(view.amend.is_some());
+                let context = view.context;
+
+                // The same HEAD read again keeps it.
+                view.apply(Some(clean_repo(&root, "aaaa")), cx);
+                assert!(view.amend.is_some());
+
+                // A commit made elsewhere: Amend would rewrite the wrong one.
+                view.apply(Some(clean_repo(&root, "cccc")), cx);
+                assert_eq!(view.amend, None);
+                assert!(view.context > context);
+                assert!(view.error.is_some());
+                view.settle_draft(window, cx);
+                assert_eq!(view.summary_text(cx), "");
             });
         });
     }

@@ -190,10 +190,10 @@ mod tests {
         unstage_all(&top).unwrap();
         assert_eq!(work_tree(&top).unwrap().entries[0].unstaged(), Some('?'));
         stage(&top, &["a file.txt".into()]).unwrap();
-        assert!(commit(&top, "", "", false).is_err());
-        commit(&top, "feat: first", "Body line.", false).unwrap();
+        assert!(commit(&top, "", "", None).is_err());
+        commit(&top, "feat: first", "Body line.", None).unwrap();
         assert_eq!(
-            last_commit_message(&top),
+            last_commit_message(&top, "HEAD"),
             Some(("feat: first".into(), "Body line.".into()))
         );
 
@@ -238,7 +238,21 @@ mod tests {
         assert_eq!(entry.orig.as_deref(), Some("a file.txt"));
         discard(&top, &entry, true).unwrap();
         assert!(work_tree(&top).unwrap().entries.is_empty());
-        commit(&top, "", "", true).unwrap();
+        // Amend rewrites only the commit it was turned on for.
+        let first = changes::head(&top).unwrap();
+        // A new message, so the rewrite never reproduces the same object id.
+        commit(&top, "feat: first, amended", "", Some(&first)).unwrap();
+        let amended = changes::head(&top).unwrap();
+        assert_ne!(amended, first);
+        assert!(commit(&top, "fix: stale", "", Some(&first)).is_err());
+        assert_eq!(changes::head(&top).as_deref(), Some(amended.as_str()));
+        assert_eq!(last_commit_message(&top, &first).unwrap().0, "feat: first");
+        // An empty summary keeps the message.
+        commit(&top, "", "", Some(&amended)).unwrap();
+        assert_eq!(
+            last_commit_message(&top, "HEAD").unwrap().0,
+            "feat: first, amended"
+        );
 
         // Stash, refs and the footer numbers.
         std::fs::write(dir.join("new.txt"), "x\n").unwrap();

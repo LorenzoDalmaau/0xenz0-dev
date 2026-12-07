@@ -126,18 +126,28 @@ pub fn stash_push(toplevel: &Path, message: &str) -> Result<(), String> {
     run(toplevel, &args).map(drop)
 }
 
-/// `git commit`; an amend with an empty summary keeps the old message.
+/// `git commit`; `amend` names the commit to rewrite, which must still be
+/// HEAD. An amend with an empty summary keeps the old message.
 pub fn commit(
     toplevel: &Path,
     summary: &str,
     description: &str,
-    amend: bool,
+    amend: Option<&str>,
 ) -> Result<(), String> {
     let (summary, description) = (summary.trim(), description.trim());
     let mut args = vec!["commit"];
-    if amend {
+    if let Some(expected) = amend {
+        // shortcut: checked just before `git commit --amend`, not atomically;
+        // a commit landing in between still wins. Upgrade to commit-tree +
+        // `update-ref HEAD <new> <expected>` if that race ever matters.
+        if head(toplevel).as_deref() != Some(expected) {
+            return Err(
+                "HEAD is no longer the commit Amend was turned on for; nothing was amended".into(),
+            );
+        }
         args.push("--amend");
     }
+    let amend = amend.is_some();
     if summary.is_empty() {
         if !amend {
             return Err("Write a summary first".into());
@@ -172,9 +182,15 @@ pub fn push(toplevel: &Path) -> Result<(), String> {
     run(toplevel, &["push", "--set-upstream", *remote, "HEAD"]).map(drop)
 }
 
-/// The last commit's message as `(summary, description)`.
-pub fn last_commit_message(toplevel: &Path) -> Option<(String, String)> {
-    let message = git(toplevel, &["log", "-1", "--format=%B"])?;
+/// HEAD's full object id; `None` before the first commit.
+pub fn head(toplevel: &Path) -> Option<String> {
+    let oid = git(toplevel, &["rev-parse", "--verify", "-q", "HEAD"])?;
+    Some(oid.trim().to_string()).filter(|oid| !oid.is_empty())
+}
+
+/// Commit `rev`'s message as `(summary, description)`.
+pub fn last_commit_message(toplevel: &Path, rev: &str) -> Option<(String, String)> {
+    let message = git(toplevel, &["log", "-1", "--format=%B", rev, "--"])?;
     let message = message.trim();
     let (summary, description) = message.split_once('\n').unwrap_or((message, ""));
     Some((summary.trim().to_string(), description.trim().to_string()))
