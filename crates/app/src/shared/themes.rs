@@ -18,7 +18,7 @@ use crate::shared::backdrop::{self, Backdrop};
 use crate::shared::ui;
 
 /// The theme used when nothing else is chosen (and the fallback for unknown names).
-pub const DEFAULT_THEME: &str = "Gentleman-Cute";
+pub const DEFAULT_THEME: &str = "Cyber Nexus Dark";
 
 /// Gentle Shell's themes, embedded so the app looks right before (or
 /// without) finding the installed `gentle-pi`; the installed files win.
@@ -30,6 +30,8 @@ const EMBEDDED: &[&str] = &[
     include_str!("../../themes/Studio-Light.json"),
     include_str!("../../themes/Clay.json"),
     include_str!("../../themes/Clay-Light.json"),
+    // 0xenz0-dev Shell's own theme, the default (DEFAULT_THEME).
+    include_str!("../../themes/Cyber-Nexus-Dark.json"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -622,7 +624,7 @@ fn same_name(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
 }
 
-/// Persisted choice, then Pi's `settings.json` `theme`, then Gentleman-Cute;
+/// Persisted choice, then Pi's `settings.json` `theme`, then [`DEFAULT_THEME`];
 /// a name the catalog doesn't have falls through to the next.
 pub fn pick_default(catalog: &[Theme], persisted: Option<&str>, pi: Option<&str>) -> usize {
     [persisted, pi, Some(DEFAULT_THEME)]
@@ -958,12 +960,12 @@ impl Glass {
     };
 }
 
-/// The resolved active theme; Gentleman-Cute until [`init`] runs.
+/// The resolved active theme; [`DEFAULT_THEME`] until [`init`] runs.
 static ACTIVE: LazyLock<RwLock<Resolved>> = LazyLock::new(|| {
     let cute = embedded_gentle()
         .into_iter()
         .find(|t| t.name == DEFAULT_THEME)
-        .expect("Gentleman-Cute is embedded");
+        .expect("the default theme is embedded");
     RwLock::new(Resolved::new(&cute, Glass::DEFAULT))
 });
 
@@ -1641,7 +1643,7 @@ mod tests {
             at("Nord")
         );
         assert_eq!(pick_default(&catalog, None, Some("dracula")), at("Dracula"));
-        assert_eq!(pick_default(&catalog, None, None), at("Gentleman-Cute"));
+        assert_eq!(pick_default(&catalog, None, None), at(DEFAULT_THEME));
     }
 
     #[test]
@@ -1654,7 +1656,7 @@ mod tests {
         );
         assert_eq!(
             pick_default(&catalog, Some("Gone"), Some("dark")),
-            at("Gentleman-Cute")
+            at(DEFAULT_THEME)
         );
     }
 

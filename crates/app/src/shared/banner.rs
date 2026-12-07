@@ -1,8 +1,9 @@
-//! Gentle Shell's startup banner: the braille rose and the pixel "Gentle Shell"
-//! wordmark, drawn as real pixels instead of terminal glyphs. The art comes
-//! from the brand assets `gentle_rose.txt` and `gentle_shell_combo.txt` (and
-//! their `_color` versions for the rose's shading and the wordmark's two
-//! tones); palettes and `banner.json` semantics from gentle-pi
+//! The startup banner: a mark and a pixel wordmark, drawn as real pixels
+//! instead of terminal glyphs. Upstream Gentle Shell draws its braille rose
+//! and "Gentle Shell" (brand assets `gentle_rose.txt`, `gentle_shell_combo.txt`);
+//! 0xenz0-dev Shell swaps in its own art, a provisional pixel "0x" mark and
+//! "0xenz0-dev SHELL", and keeps the animation (`ROSE` names the mark).
+//! Palettes and `banner.json` semantics from gentle-pi
 //! `extensions/startup-banner.ts`.
 
 use std::path::Path;
@@ -14,60 +15,55 @@ use gpui_kit::*;
 use crate::shared::themes;
 
 const TEXT_LOGO: &[&str] = &[
-    "              ▄▄▄▀▀▀▀▀██                              ▄▄▀▄▄          ▄▄█▀▀▀██         ▄▄▀▄▄           ▄▄▀▄▄    ▄▄▀▄▄",
-    "          ▄▄█▀▀▒▒▒▒▒▄▄█▀▒                 ▄██     ▄▄█▀█▄█▀▒▒       ▄█▀▀▒▒▒▄█▀▒    ▄▄█▀█▄█▀▒▒      ▄▄█▀█▄█▀▒▄▄█▀█▄█▀▒▒",
-    "      ▄▄██▀▒▒▒▒▒▄▄▄▀▀▒▒▒▒           ▀▀▀▀██▀▀▀▀▀███▀█▄▀▀▒▒▒▒      ██▄▄▒▒▒▒▒▒▒   ▄██▀█▄▀▀▒▒▒▒    ▄██▀█▄▀▀▒▄██▀█▄▀▀▒▒▒▒",
-    "    ▄██▀▒▒▒▒     ▒▒▄▄█ ▄▄▄▀██ █▄▀█▄  ▄██▀▒▒▒▒▄██▀▀▀▄▄▄▀██          ▀▀▀██▄▄   ▄███▀▀▒▒▄▄▄▀██  ▄██▀▀▀▒▒ ▄██▀▀▀▒▒",
-    "   ██▀▒▒▒     ▄▄▄███▀▄██▄▄█▀ ██▒▄█▀▄██▀▒▒▒▄▄██▀▒▒▄██▄▄█▀▒       ▄▄     ▀██ ▄██▀▒██▒▄██▄▄█▀▄▄██▀▒▒▒ ▄▄██▀▒▒▄▄▄",
-    "    ▀█▄▄▄▄▄▀▀▀█▄▄███▄█▀▀▄▄▄▀██▒▒█▄▀▒██▄▄▀▀▀▒▀█▄▄██▀▀▄▄▄▀▀        ▀█▄▄▄▄█▀▀█▀▀▒▒██▄▄█▀▀▄▄▄▀▀▒▀█▄▄▀▀▀▒▀█▄▄▀▀▀▒",
-    "     ▒▄▄▄█▀▀▀█▄█▀▀▒▒▒▒▒  ▒▒▒▒▒ ▒▒▒▒▒ ▒▒ ▒▒▒▒▒▒▒ ▒▒▒▒▒▒ ▒▒▒▒        ▒▀▀▀▀▒▒▒▒  ▒▒▒▒▒▒ ▒▒▒▒▒ ▒▒▒▒▒▒  ▒▒▒▒▒▒▒▒",
-    "  ▄▄▀▀ ▒▒▒▒▄██▀▒▒▒▒",
-    "▄█ ▒▒▒▄▄██▀▀▒▒▒▒",
-    " ▀▀▀▀▀▀▒▒▒▒▒▒",
-    "  ▒▒▒▒▒▒",
+    "  ██████▒                                                     ██████▒                       ██▒",
+    "██▒▒▒▒▒▒██▒                                                 ██▒▒▒▒▒▒██▒                     ██▒",
+    "██▒   ████▒ ██▒     ██▒   ██████▒   ████████▒   ██████████▒ ██▒   ████▒               ████████▒   ██████▒   ██▒     ██▒",
+    "██▒ ██▒▒██▒  ▒██▒ ██▒▒▒ ██▒▒▒▒▒▒██▒ ██▒▒▒▒▒▒██▒  ▒▒▒▒▒██▒▒▒ ██▒ ██▒▒██▒   ██████▒   ██▒▒▒▒▒▒██▒ ██▒▒▒▒▒▒██▒ ██▒     ██▒",
+    "████▒▒▒ ██▒    ▒██▒▒▒   ██████████▒ ██▒     ██▒     ██▒▒▒   ████▒▒▒ ██▒    ▒▒▒▒▒▒   ██▒     ██▒ ██████████▒ ██▒     ██▒",
+    "██▒▒▒   ██▒   ██▒▒██▒   ██▒▒▒▒▒▒▒▒▒ ██▒     ██▒   ██▒▒▒     ██▒▒▒   ██▒             ██▒     ██▒ ██▒▒▒▒▒▒▒▒▒  ▒██▒ ██▒▒▒",
+    " ▒██████▒▒▒ ██▒▒▒  ▒██▒  ▒██████▒   ██▒     ██▒ ██████████▒  ▒██████▒▒▒              ▒████████▒  ▒██████▒      ▒██▒▒▒",
+    "   ▒▒▒▒▒▒    ▒▒      ▒▒    ▒▒▒▒▒▒    ▒▒      ▒▒  ▒▒▒▒▒▒▒▒▒▒    ▒▒▒▒▒▒                  ▒▒▒▒▒▒▒▒    ▒▒▒▒▒▒        ▒▒",
+    "                                                                                         ▄▀▀▀▀▒█▒  █▒█▀▀▀▀▒█▒    █▒",
+    "                                                                                         ▀▄▄▄  █▄▄▄█▒█▄▄▄  █▒    █▒",
+    "                                                                                           ▒▒█▒█▒▒▒█▒█▒▒▒▒ █▒    █▒",
+    "                                                                                         ▀▀▀▀▒▒▀▒  ▀▒▀▀▀▀▀▒▀▀▀▀▀▒▀▀▀▀▀▒",
 ];
 
 const ROSE: &[&str] = &[
-    "            ⣠⣿⣿⣶⣶⣤⣤⣤⣤⣤⣤⣤⣀    ⢀⡀",
-    "         ⢀⣴⣾⣿⣿⠟⠝⢙⣙⣙⣙⣙⢙⣿⣷⢿⢿⢿⢿⢿⣿⣷⣄⡀",
-    "      ⣀⣠⣴⣿⣿⣿⠟⢡⣶⡿⠟⢟⡽⣿⣿⣿⣿⡟⢶⣤⣤⣄⣁⠁⠙⢿⣿⣦",
-    "   ⢀⣴⣿⣿⠅⣿⣿⣿⠅⢀⣿⠏ ⢰⡏⢹⢯⡤⢖⣯⣍⠻⡍⢻⡌⢽⣷⠄ ⢿⣿⡷⢶⣤⣤",
-    "⢀⣀⣴⣿⣿⣿⠟ ⠹⣿⣿  ⢻⣇ ⠘⠻⣦⣈⢙⣻⣿⣷⣾⡥⠜⢁⣼⠟⠁⢴⣿⡿⠁⢽⣿⣿⣄",
-    "⢻⣿⢿⣿⣿⣟⠅  ⠘⢿⣧ ⠘⠙⢦⣀  ⠙⠳⢤  ⢀⡴⠞⠛⠝⢀⣴⣿⠟  ⢽⣿⣿⢿⡆",
-    " ⣿⢝⢿⣿⣧⠁   ⢸⠍⠳⣄  ⠉⠓⠦⢄⢀⣀⣁⣤⣥⣤⣤⣶⠿⢿⡟⠁   ⣽⣿⢿⣽⡇",
-    " ⢿⣟⠝⢿⣿⣷⣄  ⠝⠕⠅⠈⠂ ⢀⡤⠖⠛⠉⠉⡁⣀   ⢀⠅⢽⠇  ⢀⣽⣿⣿⣿⠏",
-    " ⠈⠻⢷⣝⣝⣿⢿⢷⣤⣄    ⠴⠉⠄⢔⢴⢾⢿⢿⢿⢗⠔⠔⠄⠁ ⢁⢄⣵⣿⡿⠟⢉⢽⣷⡄",
-    "    ⠈⠉⠉⢿⡛⠿⢿⣿⣶⣤⣀⡁  ⠁⠁⠙⠅⠙⠁⠁⠁ ⣀⣴⣾⢿⠿⠛⠉ ⢤⣽⣿⣿⣇",
-    "       ⠈⢿⣧⡄ ⠁⠉⠛⠿⠿⢷⣶⣤⣀   ⢀⡴⠛⠉⠁ ⠁ ⢀⣴⢿⢿⣽⠟⠉⠁",
-    "         ⠙⠻⣷⣥⣄⢀    ⠈⠙⢷⡄ ⠁ ⢀⢄⣴⣴⢵⠿⢟⣭⣽⠟⠁",
-    "            ⢉⢙⣛⣿⠷⢤⣄⡀  ⢿⢠⠔⢓⣛⠿⠿⠷⠷⠟⠛⠉⠁",
-    "            ⠈⠙⠛⠛⠓⠒⢖⠙⠷⡄⢈⡴⠟⢅⢴⣶⣤⣤⠄",
-    "                   ⢷⡄⠱⢍⡤⠐⠉⠉⠉⠉",
-    "                   ⠈⣷ ⠍",
-    "                    ⣿⢄",
+    "    ⣿⣿⣿⡇⣿⣿⣿⡇⣿⣿⣿⡇",
+    "    ⠿⠿⠿⠇⠿⠿⠿⠇⠿⠿⠿⠇",
+    "⣿⣿⣿⡇            ⣿⣿⣿⡇",
+    "⠿⠿⠿⠇            ⠿⠿⠿⠇",
+    "⣿⣿⣿⡇        ⣿⣿⣿⡇⣿⣿⣿⡇    ⣿⣿⣿⡇            ⣿⣿⣿⡇",
+    "⠿⠿⠿⠇        ⠿⠿⠿⠇⠿⠿⠿⠇    ⠿⠿⠿⠇            ⠿⠿⠿⠇",
+    "⣿⣿⣿⡇    ⣿⣿⣿⡇    ⣿⣿⣿⡇        ⣿⣿⣿⡇    ⣿⣿⣿⡇",
+    "⠿⠿⠿⠇    ⠿⠿⠿⠇    ⠿⠿⠿⠇        ⠿⠿⠿⠇    ⠿⠿⠿⠇",
+    "⣿⣿⣿⡇⣿⣿⣿⡇        ⣿⣿⣿⡇            ⣿⣿⣿⡇",
+    "⠿⠿⠿⠇⠿⠿⠿⠇        ⠿⠿⠿⠇            ⠿⠿⠿⠇",
+    "⣿⣿⣿⡇            ⣿⣿⣿⡇        ⣿⣿⣿⡇    ⣿⣿⣿⡇",
+    "⠿⠿⠿⠇            ⠿⠿⠿⠇        ⠿⠿⠿⠇    ⠿⠿⠿⠇",
+    "    ⣿⣿⣿⡇⣿⣿⣿⡇⣿⣿⣿⡇        ⣿⣿⣿⡇            ⣿⣿⣿⡇",
+    "    ⠿⠿⠿⠇⠿⠿⠿⠇⠿⠿⠿⠇        ⠿⠿⠿⠇            ⠿⠿⠿⠇",
 ];
 
-/// Each rose cell's shade, `0` darkest to `9` lightest, from
-/// `gentle_rose_color.txt`: the cell's lightness over the base color's,
-/// `0.55 + 0.075 × shade` ([`shade_factor`]).
+/// Each mark cell's shade, `0` darkest to `9` lightest (lit from the top):
+/// the cell's lightness over the base color's, `0.55 + 0.075 × shade`
+/// ([`shade_factor`]).
 const ROSE_SHADE: &[&str] = &[
-    "            7767687656668    66",
-    "         678755455455555564566796",
-    "      6757654566556666656555433478",
-    "   687536652366 665666665565563 476675",
-    "3887663 465  65 56666666666666045563479",
-    "8656642  565 5666  666  656536566  35477",
-    " 835643   4566  6665666566655556   45367",
-    " 7435643  22266 66666653   0026  335556",
-    " 3866545555    26033454333300 2344555575",
-    "    666665655662  03222300 6565566 24468",
-    "       6755 356655555   66563 0 34347886",
-    "         776543    3656 3 33444344686",
-    "            76765553  5335555556780",
-    "            6965564445565346896",
-    "                   5532433565",
-    "                   36 2",
-    "                    62",
+    "    999999999999",
+    "    999999999999",
+    "9999            9999",
+    "9999            9999",
+    "8888        88888888    8888            8888",
+    "8888        88888888    8888            8888",
+    "8888    8888    8888        8888    8888",
+    "7777    7777    7777        7777    7777",
+    "77777777        7777            7777",
+    "77777777        7777            7777",
+    "6666            6666        6666    6666",
+    "6666            6666        6666    6666",
+    "    666666666666        6666            6666",
+    "    555555555555        5555            5555",
 ];
 
 /// Columns of space between the rose and the wordmark in the combo asset.
@@ -520,12 +516,15 @@ mod tests {
         // Crossing the blank takes longer than writing a pixel.
         assert!(at[3] - at[2] > 3.0 * (at[2] - at[1]), "{at:?}");
 
-        // The real wordmark: "Gentle" is done before "Shell" starts.
-        let gentle = ART.logo.iter().filter(|p| !p.shadow && p.x < 50);
-        let shell = ART.logo.iter().filter(|p| !p.shadow && p.x > 70);
-        let gentle_end = gentle.map(|p| p.at).fold(0f32, f32::max);
-        let shell_start = shell.map(|p| p.at).fold(1f32, f32::min);
-        assert!(gentle_end < shell_start, "{gentle_end} vs {shell_start}");
+        // The real wordmark: "0x" is done before "dev" starts.
+        let first = ART.logo.iter().filter(|p| !p.shadow && p.x < 22);
+        let last = ART
+            .logo
+            .iter()
+            .filter(|p| !p.shadow && p.x > 84 && p.y < 14);
+        let first_end = first.map(|p| p.at).fold(0f32, f32::max);
+        let last_start = last.map(|p| p.at).fold(1f32, f32::min);
+        assert!(first_end < last_start, "{first_end} vs {last_start}");
     }
 
     #[test]
@@ -538,7 +537,7 @@ mod tests {
     #[test]
     fn art_decodes_to_pixels() {
         let art = &*ART;
-        assert_eq!(art.logo_size.1, 22);
+        assert_eq!(art.logo_size.1, 24);
         assert!(art.logo_size.0 > 100);
         assert!(art.logo.iter().any(|p| p.shadow) && art.logo.iter().any(|p| !p.shadow));
         // `⣿` sets all eight dots.

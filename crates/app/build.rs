@@ -25,10 +25,11 @@ fn windows_resources() {
     use std::path::PathBuf;
 
     let env = |key: &str| std::env::var(key).unwrap_or_else(|_| panic!("{key} is not set"));
-    let icon = PathBuf::from(env("CARGO_MANIFEST_DIR")).join("../../packaging/icons/icon.ico");
+    let icon =
+        PathBuf::from(env("CARGO_MANIFEST_DIR")).join("../../packaging/icons/0xenz0-dev-shell.ico");
     let icon = icon
         .canonicalize()
-        .expect("packaging/icons/icon.ico is missing");
+        .expect("packaging/icons/0xenz0-dev-shell.ico is missing");
     println!("cargo:rerun-if-changed={}", icon.display());
 
     let version = env("CARGO_PKG_VERSION");

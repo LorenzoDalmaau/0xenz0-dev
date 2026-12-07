@@ -1,8 +1,9 @@
-//! The entrance after Continue, in three beats: Gentle Shell's banner writes
-//! itself in again in slow motion, the rose blows pixel kisses (and a few
-//! hearts) that float up and pop, then "Sexyyyy" springs in letter by
-//! letter, the y's stretching one after another. The screen then dissolves
-//! into the app. Paint and layout only; it takes no input.
+//! The entrance after Continue, in three beats: the banner writes itself in
+//! again in slow motion, the "0x" mark throws pixel sparks (and a few bits)
+//! that float up and pop, then "Ready_" springs in letter by letter. The
+//! screen then dissolves into the app. Paint and layout only; it takes no
+//! input. (0xenz0-dev Shell: upstream's lips, hearts and word are swapped for
+//! these; the motion is unchanged.)
 
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
 use crate::shared::banner::{BannerConfig, banner};
-use crate::shared::kisses::{HEART, LIPS, noise, paint_sprite};
+use crate::shared::kisses::{noise, paint_sprite};
 use crate::shared::ui;
 
 /// From Continue to the app.
@@ -34,17 +35,29 @@ const KISSES_AT: f32 = 2.0;
 const KISS_GAP: f32 = 0.16;
 const KISS_LIFE: f32 = 1.7;
 const KISSES: usize = 14;
-/// "Sexyyyy" starts here (seconds), a letter at a time.
+/// The word starts here (seconds), a letter at a time.
 const WORD_AT: f32 = 3.0;
 const LETTER_GAP: f32 = 0.11;
-const WORD: &str = "Sexyyyy";
+const WORD: &str = "Ready_";
+
+/// A pixel spark: `#` the rays, `o` its core.
+const SPARK: [&str; 5] = ["..#..", "..#..", "##o##", "..#..", "..#.."];
+/// A pixel bit.
+const BIT: [&str; 3] = ["###", "#o#", "###"];
+/// The sparks' magenta (Cyber Nexus Dark's secondary, #FF2DB2) and its core.
+fn spark(alpha: f32) -> (Hsla, Hsla) {
+    (
+        hsla(322. / 360., 1.0, 0.59, alpha),
+        hsla(322. / 360., 1.0, 0.85, alpha),
+    )
+}
 
 fn ease_out(t: f32) -> f32 {
     1. - (1. - t.clamp(0., 1.)).powi(3)
 }
 
-/// The kisses the rose blows: each leaves the rose, floats up swaying,
-/// swells, and fades. Every fourth one is a heart.
+/// The sparks the mark throws: each leaves the mark, floats up swaying,
+/// swells, and fades. Every fourth one is a bit.
 fn kisses() -> impl IntoElement {
     let total = FINALE.as_secs_f32();
     div().absolute().inset_0().with_animation(
@@ -86,14 +99,11 @@ fn kisses() -> impl IntoElement {
                             let (body, line) = if heart {
                                 (ui::petal(), ui::petal())
                             } else {
-                                (
-                                    hsla(340. / 360., 0.85, 0.62, alpha),
-                                    hsla(340. / 360., 0.70, 0.30, alpha),
-                                )
+                                spark(alpha)
                             };
                             paint_sprite(
                                 window,
-                                if heart { &HEART } else { &LIPS },
+                                if heart { &BIT } else { &SPARK },
                                 at,
                                 dot,
                                 body.opacity(alpha),
@@ -121,26 +131,26 @@ fn letters(config: BannerConfig) -> impl IntoElement {
     )
 }
 
-/// A big kiss that lands beside the word once it's spelled out, like a
-/// lipstick mark.
+/// A big spark that lands beside the word once it is spelled out, like a
+/// cursor.
 fn stamp() -> impl IntoElement {
     const DOT: f32 = 5.;
     let total = FINALE.as_secs_f32();
     let at = WORD_AT + WORD.len() as f32 * LETTER_GAP + 0.45;
     div()
-        .w(px(LIPS[0].len() as f32 * DOT))
-        .h(px(LIPS.len() as f32 * DOT))
+        .w(px(SPARK[0].len() as f32 * DOT))
+        .h(px(SPARK.len() as f32 * DOT))
         .child(
             canvas(
                 |_, _, _| {},
                 |bounds, _, window, _| {
                     paint_sprite(
                         window,
-                        &LIPS,
+                        &SPARK,
                         bounds.center(),
                         DOT,
-                        hsla(340. / 360., 0.85, 0.62, 1.),
-                        hsla(340. / 360., 0.70, 0.30, 1.),
+                        spark(1.).0,
+                        spark(1.).1,
                     );
                 },
             )
@@ -153,7 +163,7 @@ fn stamp() -> impl IntoElement {
         })
 }
 
-/// "Sexyyyy", one letter at a time with a little spring; each y lands a
+/// The word, one letter at a time with a little spring; each y lands a
 /// touch later and lower than the one before, so the word stretches out.
 fn word() -> impl IntoElement {
     let total = FINALE.as_secs_f32();
