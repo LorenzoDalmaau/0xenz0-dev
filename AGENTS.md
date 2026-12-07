@@ -55,3 +55,9 @@ Details, "clean machine" variants and screenshots: [`docs/development.md`](docs/
 ## Releasing
 
 `[workspace.package] version` in `Cargo.toml` → commit `release: X.Y.Z` → `main` CI green → tag `vX.Y.Z` → the `release.yml` workflow builds and publishes. Full steps in [`docs/development.md`](docs/development.md).
+
+## 0xenz0-dev
+
+Read [AGENTS.0XENZ0.md](AGENTS.0XENZ0.md) before starting work.
+Its project-specific governance takes precedence over conflicting
+upstream operational instructions.
