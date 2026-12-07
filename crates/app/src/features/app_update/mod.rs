@@ -589,17 +589,66 @@ mod disabled_tests {
     }
 
     #[gpui_kit::test]
-    fn install_and_skip_do_nothing_with_an_update_offered(cx: &mut TestAppContext) {
-        // Their gates are the only thing between this state and a download or
-        // a write to app-update.json.
+    fn install_does_nothing_with_an_update_offered(cx: &mut TestAppContext) {
+        // Its gate is the only thing between this state and a download.
         let offered = Status::Available(release("99.0.0"));
         cx.update(|cx| {
             start(None, cx);
             set_status(offered.clone(), cx);
             install(cx);
-            skip(cx);
         });
         cx.run_until_parked();
         cx.update(|cx| assert_eq!(status(cx), &offered));
+    }
+
+    /// Set in the child process that runs the skip test against its own data folder.
+    const SKIP_CHILD: &str = "OXENZ0_SKIP_TEST_CHILD";
+
+    /// Skip writes app-update.json in the data folder, so the test runs in a
+    /// child process whose `GENTLE_SHELL_GPUI_DATA_DIR` is a temporary folder:
+    /// a missing gate fails here without touching the user's data, and no
+    /// other test sees the variable.
+    #[gpui_kit::test]
+    fn skip_does_nothing_with_an_update_offered(cx: &mut TestAppContext) {
+        if std::env::var_os(SKIP_CHILD).is_some() {
+            let offered = Status::Available(release("99.0.0"));
+            cx.update(|cx| {
+                assert!(crate::shared::data_dir::overridden(), "not isolated");
+                start(None, cx);
+                set_status(offered.clone(), cx);
+                skip(cx);
+            });
+            cx.run_until_parked();
+            cx.update(|cx| assert_eq!(status(cx), &offered));
+            return;
+        }
+        let dir = temp_dir("disabled-skip");
+        let cache = dir.join("app-update.json");
+        let before = "{\"checkedAt\":1,\"latest\":null,\"skipped\":null}
+";
+        std::fs::write(&cache, before).unwrap();
+        let name = format!(
+            "{}::skip_does_nothing_with_an_update_offered",
+            module_path!().split_once("::").unwrap().1
+        );
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name.as_str(), "--exact", "--nocapture"])
+            .env("GENTLE_SHELL_GPUI_DATA_DIR", &dir)
+            .env(SKIP_CHILD, "1")
+            .output()
+            .unwrap();
+        let after = std::fs::read_to_string(&cache).ok();
+        let _ = std::fs::remove_dir_all(&dir);
+        let out = String::from_utf8_lossy(&run.stdout);
+        assert!(
+            out.contains("1 passed"),
+            "the isolated skip test did not pass:
+{out}"
+        );
+        assert_eq!(
+            after.as_deref(),
+            Some(before),
+            "skip changed app-update.json"
+        );
     }
 }
