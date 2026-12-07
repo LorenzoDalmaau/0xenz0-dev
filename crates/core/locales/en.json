@@ -2733,6 +2733,8 @@
   "setup.remote.provider_none": "No provider signed in: run /login in Gentle Shell",
   "setup.remote.git_missing": "Install git in",
   "setup.remote.engram_missing": "Not installed in",
+  "setup.engram.exists_prefix": "Engram is already installed in",
+  "setup.engram.exists_suffix": ". Install leaves it as it is; to replace it, update Engram in Configuration › Updates, which shows where it writes.",
   "setup.remote.go_not_needed": "Not needed",
   "setup.remote.node_missing": "Node.js isn't installed in",
   "setup.remote.set_up": "Set up",

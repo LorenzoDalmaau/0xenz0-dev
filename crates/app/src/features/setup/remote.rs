@@ -28,9 +28,22 @@ pub(super) fn engram_version_text(choice: &Backend) -> Option<String> {
 const ENGRAM_TARGET: &str = r#"e="$(command -v engram 2>/dev/null)"; if [ -n "$e" ] && [ -w "$e" ]; then echo "$e"; exit 0; fi; for d in "$HOME/.local/bin" "$HOME/bin" "$HOME/go/bin"; do case ":$PATH:" in *":$d:"*) echo "$d/engram"; exit 0;; esac; done; if [ -w /usr/local/bin ]; then echo /usr/local/bin/engram; exit 0; fi; echo "$HOME/.local/bin/engram""#;
 
 /// The latest Engram release for `choice`'s machine, downloaded and
-/// verified here and copied there. The version it runs afterwards.
-pub(super) fn install_engram(choice: &Backend, log: &Log, words: &Words) -> Result<String, String> {
+/// verified here and copied there. The version it runs afterwards. Only
+/// `replace` (Update) may write over an Engram already there; Install
+/// refuses before downloading anything.
+pub(super) fn install_engram(
+    choice: &Backend,
+    replace: bool,
+    log: &Log,
+    words: &Words,
+) -> Result<String, String> {
     let label = choice.label();
+    if !replace {
+        let found = run(choice, "sh", &["-c", "command -v engram 2>/dev/null"]);
+        if let Some(why) = extras::engram_install_refusal(found.as_deref(), false, &label, words) {
+            return Err(why);
+        }
+    }
     let arch = backend::arch(choice).ok_or_else(|| {
         format!(
             "{} {label}{}",

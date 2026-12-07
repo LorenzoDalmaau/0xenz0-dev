@@ -376,14 +376,45 @@ fn brew() -> Option<PathBuf> {
     })
 }
 
+/// Why Install (Setup's row, "Install everything") leaves Engram alone:
+/// one is already at `found` in `place` and it isn't the app's own copy
+/// (`ours`). Replacing it is Update's, an action of its own that names
+/// where it writes. `None` when Install may go ahead.
+pub(super) fn engram_install_refusal(
+    found: Option<&str>,
+    ours: bool,
+    place: &str,
+    words: &Words,
+) -> Option<String> {
+    let found = found.filter(|path| !path.trim().is_empty() && !ours)?;
+    Some(format!(
+        "{} {place}: {}{}",
+        words.engram_exists_prefix,
+        found.trim(),
+        words.engram_exists_suffix
+    ))
+}
+
 /// Homebrew's tap when Homebrew is there, else the GitHub release binary;
-/// in the backend agents run in, when there is one.
+/// in the backend agents run in, when there is one. Never over an Engram
+/// installed some other way ([`engram_install_refusal`]).
 pub fn install_engram(log: &Log, words: &Words) -> Result<(), String> {
     if let Some(choice) = super::remote::backend() {
-        return super::remote::install_engram(&choice, log, words).map(drop);
+        return super::remote::install_engram(&choice, false, log, words).map(drop);
     }
     if let Some(why) = engram_bin_problem(words) {
         return Err(why);
+    }
+    if let Some(found) = engram() {
+        let real = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let ours = super::toolchain_dir()
+            .is_some_and(|toolchain| real(&found).starts_with(real(&toolchain.join("bin"))));
+        let place = Backend::Local.label();
+        if let Some(why) =
+            engram_install_refusal(Some(&found.to_string_lossy()), ours, &place, words)
+        {
+            return Err(why);
+        }
     }
     if !cfg!(windows)
         && let Some(brew) = brew()
@@ -519,7 +550,8 @@ pub(super) fn engram_version_of(text: &str) -> Option<String> {
 /// first on the app's PATH). The version it runs afterwards.
 pub fn upgrade_engram(log: &Log, words: &Words) -> Result<String, String> {
     if let Some(choice) = super::remote::backend() {
-        return super::remote::install_engram(&choice, log, words);
+        // Update is the explicit replace: its log names the backend and path.
+        return super::remote::install_engram(&choice, true, log, words);
     }
     if let Some(why) = engram_bin_problem(words) {
         return Err(why);
@@ -690,6 +722,32 @@ mod tests {
             linux_install_command("git", "", none),
             "sudo apt install git"
         );
+    }
+
+    #[test]
+    fn install_never_replaces_an_engram_installed_another_way() {
+        let words = Words::english();
+        let refusal = |found, ours, place| engram_install_refusal(found, ours, place, &words);
+        // Nothing there yet (`command -v` printed nothing): Install goes ahead.
+        assert_eq!(refusal(None, false, "WSL · Ubuntu"), None);
+        assert_eq!(refusal(Some("  \n"), false, "WSL · Ubuntu"), None);
+        // The app's own copy may be installed again.
+        assert_eq!(
+            refusal(
+                Some(r"C:\data\toolchain\bin\engram.exe"),
+                true,
+                "This computer"
+            ),
+            None
+        );
+        // Someone else's: refused, naming the backend and the path.
+        let why = refusal(Some("/home/me/go/bin/engram\n"), false, "WSL · Ubuntu").unwrap();
+        assert!(
+            why.starts_with("Engram is already installed in WSL · Ubuntu: /home/me/go/bin/engram.")
+        );
+        assert!(why.contains("Updates"));
+        let why = refusal(Some("/usr/local/bin/engram"), false, "This computer").unwrap();
+        assert!(why.contains("This computer: /usr/local/bin/engram"));
     }
 
     #[test]
