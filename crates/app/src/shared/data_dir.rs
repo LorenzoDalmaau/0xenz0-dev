@@ -22,6 +22,26 @@ pub fn overridden() -> bool {
 pub fn app() -> Option<PathBuf> {
     match std::env::var_os(OVERRIDE) {
         Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
-        _ => dirs::data_dir().map(|dir| dir.join("0xenz0-dev-shell")),
+        _ => default_app(),
+    }
+}
+
+/// The app's folder without the override.
+fn default_app() -> Option<PathBuf> {
+    dirs::data_dir().map(|dir| dir.join("0xenz0-dev-shell"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_default_folder_is_the_forks_own() {
+        let dir = super::default_app().unwrap();
+        assert_eq!(dir.file_name().unwrap(), "0xenz0-dev-shell");
+        // Windows: the roaming AppData the system reports, not a folder of ours.
+        #[cfg(windows)]
+        assert_eq!(
+            dir,
+            std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap()).join("0xenz0-dev-shell")
+        );
     }
 }

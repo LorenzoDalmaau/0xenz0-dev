@@ -30,6 +30,11 @@ pub(super) fn play(sound: String) {
     }
 }
 
+/// Where the bundled tones are written: the app's own cache folder.
+fn sounds_dir() -> Option<PathBuf> {
+    Some(dirs::cache_dir()?.join("0xenz0-dev-shell").join("sounds"))
+}
+
 /// The file to play: the user's, or the bundled tone written once to the cache.
 fn sound_path(sound: &str) -> Option<PathBuf> {
     if let Some(path) = sound.strip_prefix("file:") {
@@ -37,7 +42,7 @@ fn sound_path(sound: &str) -> Option<PathBuf> {
     }
     let id = sound.strip_prefix("builtin:")?;
     let bytes = builtin_wav(id)?;
-    let dir = dirs::cache_dir()?.join("0xenz0-dev-shell").join("sounds");
+    let dir = sounds_dir()?;
     let path = dir.join(format!("{id}.wav"));
     let current = std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes.len() as u64);
     if !current {
@@ -109,5 +114,25 @@ fn run_player(path: &Path) {
             return;
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_sounds_live_in_the_forks_own_cache_folder() {
+        let dir = super::sounds_dir().unwrap();
+        assert_eq!(
+            dir.parent().unwrap().file_name().unwrap(),
+            "0xenz0-dev-shell"
+        );
+        // Windows: the local AppData the system reports.
+        #[cfg(windows)]
+        assert_eq!(
+            dir,
+            std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+                .join("0xenz0-dev-shell")
+                .join("sounds")
+        );
     }
 }

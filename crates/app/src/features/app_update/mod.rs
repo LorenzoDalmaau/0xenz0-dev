@@ -359,6 +359,11 @@ pub fn badge(cx: &App) -> Option<(String, String)> {
 
 /// Register the state and, for release builds, check in the background.
 pub fn init(cx: &mut App) {
+    start(std::env::current_exe().ok(), cx);
+}
+
+/// [`init`] for the app running from `exe`, whose leftovers startup removes.
+fn start(exe: Option<PathBuf>, cx: &mut App) {
     cx.set_global(AppUpdate {
         status: Status::Idle,
         _job: Task::ready(()),
@@ -367,7 +372,11 @@ pub fn init(cx: &mut App) {
         return;
     }
     cx.background_executor()
-        .spawn(async { remove_leftovers() })
+        .spawn(async move {
+            if let Some(exe) = exe {
+                remove_leftovers(&exe);
+            }
+        })
         .detach();
     if !is_dev(CURRENT) {
         check(false, cx);
@@ -542,7 +551,8 @@ mod disabled_tests {
     use gpui_kit::TestAppContext;
 
     use super::install::old_exe;
-    use super::{ENABLED, Status, check, init, install, skip, status};
+    use super::test_support::{release, temp_dir};
+    use super::{ENABLED, Status, check, install, set_status, skip, start, status};
 
     const _: () = assert!(
         !ENABLED,
@@ -550,22 +560,46 @@ mod disabled_tests {
     );
 
     #[gpui_kit::test]
-    fn the_disabled_updater_never_checks_installs_or_cleans(cx: &mut TestAppContext) {
-        // What `remove_leftovers` would delete: it must survive startup.
-        let leftover = old_exe(&std::env::current_exe().unwrap());
-        std::fs::write(&leftover, b"not ours to delete").unwrap();
+    fn startup_neither_checks_nor_removes_the_old_exe(cx: &mut TestAppContext) {
+        let dir = temp_dir("disabled-startup");
+        let exe = dir.join("0xenz0-dev-shell.exe");
+        let leftover = old_exe(&exe);
+        std::fs::write(&leftover, b"what remove_leftovers would delete").unwrap();
 
+        cx.update(|cx| start(Some(exe), cx));
+        cx.run_until_parked();
+
+        let kept = leftover.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            kept,
+            "startup removed the old exe with the updater disabled"
+        );
+        cx.update(|cx| assert_eq!(status(cx), &Status::Idle));
+    }
+
+    #[gpui_kit::test]
+    fn a_manual_check_does_nothing(cx: &mut TestAppContext) {
         cx.update(|cx| {
-            init(cx);
+            start(None, cx);
             check(true, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(status(cx), &Status::Idle));
+    }
+
+    #[gpui_kit::test]
+    fn install_and_skip_do_nothing_with_an_update_offered(cx: &mut TestAppContext) {
+        // Their gates are the only thing between this state and a download or
+        // a write to app-update.json.
+        let offered = Status::Available(release("99.0.0"));
+        cx.update(|cx| {
+            start(None, cx);
+            set_status(offered.clone(), cx);
             install(cx);
             skip(cx);
         });
         cx.run_until_parked();
-
-        let kept = leftover.exists();
-        let _ = std::fs::remove_file(&leftover);
-        assert!(kept, "remove_leftovers ran with the updater disabled");
-        cx.update(|cx| assert_eq!(status(cx), &Status::Idle));
+        cx.update(|cx| assert_eq!(status(cx), &offered));
     }
 }
