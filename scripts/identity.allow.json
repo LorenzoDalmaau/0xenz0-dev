@@ -1,0 +1,4 @@
+{
+  "_comment": "Exceptions for scripts/check-identity.mjs: {path, rule, reason}, one file exempt from one rule. crates/app/src/features/app_update/ can never be exempted. Keep it empty unless a rule truly cannot apply; see docs/fork-identity.md.",
+  "exceptions": []
+}

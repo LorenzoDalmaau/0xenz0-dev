@@ -1134,6 +1134,21 @@ impl Workspace {
         self.attach_welcome(view, window, cx);
     }
 
+    /// 0xenz0-dev Shell: the welcome's entrance on a cold start; when it
+    /// ends, the workspace (or the explorer, with none open) is back.
+    pub(super) fn open_splash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.new(SplashView::new);
+        let subscription =
+            cx.subscribe_in(&view, window, |this, view, _: &SplashDone, window, cx| {
+                // Something else (onboarding) may have taken the screen meanwhile.
+                if matches!(&this.overlay, Some((Overlay::Splash(shown), _)) if shown == view) {
+                    this.close_overlay(window, cx);
+                    this.ask_for_workspace(window, cx);
+                }
+            });
+        self.show_overlay(Overlay::Splash(view), subscription, window, cx);
+    }
+
     /// Show `view` (new, or back from Providers) and route its events.
     pub(super) fn attach_welcome(
         &mut self,

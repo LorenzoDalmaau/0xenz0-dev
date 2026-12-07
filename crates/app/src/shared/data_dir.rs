@@ -1,5 +1,7 @@
-//! The app's own folder: `<data dir>/gentle-shell-gpui/` (workspaces,
-//! settings, the single-instance record, the toolchain it installs).
+//! The app's own folder: `<data dir>/0xenz0-dev-shell/` (workspaces,
+//! settings, the single-instance record, the toolchain it installs). It is
+//! not upstream's `gentle-shell-gpui`, so this fork and Gentle Shell's app run
+//! side by side; `scripts/check-identity.mjs` (R3) keeps it so.
 //!
 //! `GENTLE_SHELL_GPUI_DATA_DIR` replaces it. A build started with it is a
 //! separate app next to the installed one (its own window, workspaces and
@@ -20,6 +22,26 @@ pub fn overridden() -> bool {
 pub fn app() -> Option<PathBuf> {
     match std::env::var_os(OVERRIDE) {
         Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
-        _ => dirs::data_dir().map(|dir| dir.join("gentle-shell-gpui")),
+        _ => default_app(),
+    }
+}
+
+/// The app's folder without the override.
+fn default_app() -> Option<PathBuf> {
+    dirs::data_dir().map(|dir| dir.join("0xenz0-dev-shell"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_default_folder_is_the_forks_own() {
+        let dir = super::default_app().unwrap();
+        assert_eq!(dir.file_name().unwrap(), "0xenz0-dev-shell");
+        // Windows: the roaming AppData the system reports, not a folder of ours.
+        #[cfg(windows)]
+        assert_eq!(
+            dir,
+            std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap()).join("0xenz0-dev-shell")
+        );
     }
 }

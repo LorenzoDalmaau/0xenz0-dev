@@ -9,7 +9,7 @@ How to build, run, test and release Gentle Shell GPUI, and how to work on the pr
 | Rust | Stable, 1.88 or newer ([install](install.md#requirements)). The workspace uses `edition = "2024"` and the code uses `if let … && …` (let chains). There is no `rust-toolchain` or `rust-version`: CI installs `dtolnay/rust-toolchain@stable`. |
 | Components | `clippy` (CI installs it explicitly) and `rustfmt`. |
 | Gentle Shell | Needed for agent tabs: `npm install -g gentle-pi --allow-scripts=gentle-pi` and `gentle-shell setup`, or the standalone install in `~/.gentle-shell/bin/gentle-shell`. Without it the app still opens and shows the setup screen. |
-| Node.js | On the PATH (or the one the app installs in `<data dir>/gentle-shell-gpui/toolchain`). |
+| Node.js | On the PATH (or the one the app installs in `<data dir>/0xenz0-dev-shell/toolchain`). |
 | Linux | GPUI and WebKitGTK libraries, the same ones CI installs (`.github/workflows/ci.yml`). |
 | macOS (packaging) | `codesign`, `ditto`, `hdiutil`, `plutil` (ship with the system/Xcode CLT). Regenerating icons: `python3`, `swift`, `iconutil`. |
 | Windows (installer) | Inno Setup 6 (`ISCC.exe`). |
@@ -68,13 +68,13 @@ cargo build --profile dist -p gentle-shell-gpui   # as in a release
 
 ### Single instance
 
-`crates/app/src/platform/instance.rs`: one app per user, whatever the build. The primary instance listens on a loopback TCP port and registers it with a random token in `<data dir>/gentle-shell-gpui/instance.json` (mode 0600 on Unix). A second launch sends its `OpenRequest { folder, prompt }` to the primary and exits (`Role::Forwarded`); if there is no live listener, it becomes the primary. The commands agents run (`gentle-browser`, `gentle-device`, `gentle-open`, `workspace`) look for the app in `GENTLE_SHELL_GPUI_INSTANCE`, the record of the app that started the agent, before their own data folder, since an agent home may move it (Windows' `%APPDATA%`); `GENTLE_SHELL_GPUI_DATA_DIR`, when set, still wins.
+`crates/app/src/platform/instance.rs`: one app per user, whatever the build. The primary instance listens on a loopback TCP port and registers it with a random token in `<data dir>/0xenz0-dev-shell/instance.json` (mode 0600 on Unix). A second launch sends its `OpenRequest { folder, prompt }` to the primary and exits (`Role::Forwarded`); if there is no live listener, it becomes the primary. The commands agents run (`gentle-browser`, `gentle-device`, `gentle-open`, `workspace`) look for the app in `GENTLE_SHELL_GPUI_INSTANCE`, the record of the app that started the agent, before their own data folder, since an agent home may move it (Windows' `%APPDATA%`); `GENTLE_SHELL_GPUI_DATA_DIR`, when set, still wins.
 
 Practical consequence: with your installed app open, `cargo run` **does not open a new window**; it sends the folder and prompt to the app that is already running. To run a development build at the same time, change the data dir (see [Isolated testing](#isolated-testing)).
 
 ### Data dir
 
-Everything the app stores lives under `dirs::data_dir()/gentle-shell-gpui/`, or under `GENTLE_SHELL_GPUI_DATA_DIR` when it is set (`shared/data_dir.rs`, see [Isolated testing](#isolated-testing)):
+Everything the app stores lives under `dirs::data_dir()/0xenz0-dev-shell/`, or under `GENTLE_SHELL_GPUI_DATA_DIR` when it is set (`shared/data_dir.rs`, see [Isolated testing](#isolated-testing)):
 
 | File | Owner |
 | --- | --- |
@@ -106,7 +106,7 @@ Everything the app stores lives under `dirs::data_dir()/gentle-shell-gpui/`, or 
 | `ENGRAM_BIN` | `features/setup/extras.rs` | Engram binary for the check, ahead of the PATH. Resolved the way it is run (a bare name on the PATH counts); when nothing it names can be run the check fails with that path and Install and Update stop, since a download can't fix it. Only for Engram on this computer: in a backend, Setup looks for Engram there. |
 | `SHELL` | `launch.rs` (`login_source`, `login_shell_path`), `features/terminal/mod.rs` | Login shell whose PATH is combined (Unix), and the shell for terminal panels. A login PATH saved by another shell is not used. |
 | `GOBIN`, `GOPATH` | `launch.rs` (`go_bin_dir`) | Where `go install` puts programs (default `~/go/bin`), added at the end of the combined PATH when it exists. |
-| `GENTLE_SHELL_GPUI_DATA_DIR` | `shared/data_dir.rs` | Replaces the app's data folder (`<data dir>/gentle-shell-gpui`). Gentle Shell's homes still come from `HOME`. |
+| `GENTLE_SHELL_GPUI_DATA_DIR` | `shared/data_dir.rs` | Replaces the app's data folder (`<data dir>/0xenz0-dev-shell`). Gentle Shell's homes still come from `HOME`. |
 | `GENTLE_SHELL_GPUI_INSTANCE` | `platform/instance.rs` (`AGENT_ENV`) | Set by the app for every agent on this computer (`features/backend/mod.rs`, `launch_spec`): its `instance.json`. `gentle-browser`, `gentle-device`, `gentle-open` and `workspace` reach that app with it, not the one their own data folder implies; an explicit `GENTLE_SHELL_GPUI_DATA_DIR` wins. Not passed to WSL or command backends, which can't reach the app's loopback port. |
 | `GENTLE_SHELL_GPUI_DIAGNOSTICS` | `shared/diagnostics.rs` | Any value but empty or `0` records resource diagnostics from launch (see [Diagnostics](#diagnostics)). |
 | `GENTLE_SHELL_GPUI_WAYLAND` | `platform/display.rs` (`gentle_core::display_server`) | Linux: any value but empty or `0` keeps the window on Wayland under a Wayland session instead of XWayland; the in-app browser then can't embed (see [Linux](#linux)). Under WSLg (`WSL_DISTRO_NAME` set) Wayland is the default, because WSLg frames every XWayland window with a title bar the app can't remove; `0` goes back to XWayland. |
@@ -119,7 +119,7 @@ The app always passes `GENTLE_SHELL_INTERACTIVE_HOST=1` and the combined `PATH` 
 An app launched from Finder or a `.desktop` file inherits a minimal PATH, without nvm/fnm/mise; on Windows it inherits the PATH of whatever launched it, which misses what an installer added since. That is why `pi-rpc` (`launch.rs`, `search_path`) builds its own PATH:
 
 1. Extra directories registered by the app (`pi_rpc::set_extra_path`, called by `setup::apply_toolchain_path` at startup and before each check).
-2. The login PATH (`login_path`): on Unix, an interactive login shell's, `$SHELL -l -i -c "printf '__GENTLE_PATH_START__%s__GENTLE_PATH_END__' \"$PATH\""`, with a 5 s timeout; on Windows, the machine's and the user's `Path` saved in the registry (`reg query`, `%VARIABLES%` expanded). The last one read is saved in `<data dir>/gentle-shell-gpui/login-path.json`: a launch that finds one for the same shell starts with it, without waiting for the shell, and reads the login PATH again in the background; children started once that read lands get the new value. The first launch, one with another `$SHELL`, and the first use after `forget_cached()` read it before answering. A read that fails or times out never replaces a saved value.
+2. The login PATH (`login_path`): on Unix, an interactive login shell's, `$SHELL -l -i -c "printf '__GENTLE_PATH_START__%s__GENTLE_PATH_END__' \"$PATH\""`, with a 5 s timeout; on Windows, the machine's and the user's `Path` saved in the registry (`reg query`, `%VARIABLES%` expanded). The last one read is saved in `<data dir>/0xenz0-dev-shell/login-path.json`: a launch that finds one for the same shell starts with it, without waiting for the shell, and reads the login PATH again in the background; children started once that read lands get the new value. The first launch, one with another `$SHELL`, and the first use after `forget_cached()` read it before answering. A read that fails or times out never replaces a saved value.
 3. The inherited PATH.
 4. The `go install` folder (`GOBIN`, `GOPATH\bin` or `~/go/bin`) when it exists, without duplicates.
 
@@ -139,15 +139,15 @@ To try a branch with your Gentle Shell, providers and sign-ins as they are, chan
 git fetch origin pull/<N>/head:pr-<N> && git switch pr-<N>
 cargo build --release
 sandbox="$(mktemp -d)"
-cp "$HOME/Library/Application Support/gentle-shell-gpui/settings.json" "$sandbox/"  # optional: your theme, no welcome screen
+cp "$HOME/Library/Application Support/0xenz0-dev-shell/settings.json" "$sandbox/"  # optional: your theme, no welcome screen
 GENTLE_SHELL_GPUI_DATA_DIR="$sandbox" ./target/release/gentle-shell-gpui "$(mktemp -d)"
 ```
 
 The branch must contain `shared/data_dir.rs`: an older one ignores the variable and opens your real data (or hands off to your running app and exits). Merge `main` into a local copy first (`git switch -c try-<N> pr-<N> && git merge origin/main`), or use a temporary `HOME` instead.
 
-On Linux the settings are in `~/.local/share/gentle-shell-gpui/`; on Windows (PowerShell) `$env:APPDATA\gentle-shell-gpui\`, with `$env:GENTLE_SHELL_GPUI_DATA_DIR = "<folder>"` before running the exe. Unlike a temporary `HOME`, this also isolates the app on Windows.
+On Linux the settings are in `~/.local/share/0xenz0-dev-shell/`; on Windows (PowerShell) `$env:APPDATA\0xenz0-dev-shell\`, with `$env:GENTLE_SHELL_GPUI_DATA_DIR = "<folder>"` before running the exe. Unlike a temporary `HOME`, this also isolates the app on Windows.
 
-What stays shared: agent tabs run your real Gentle Shell, so sessions, memories and sign-ins are the real ones, and an agent edits the folder you open (hence the empty `mktemp -d` folder above). The toolchain the app installs (Maestro, Java, music, the diagram renderer) isn't in the new folder; link it if a test needs it: `ln -s "$HOME/Library/Application Support/gentle-shell-gpui/toolchain" "$sandbox/toolchain"`.
+What stays shared: agent tabs run your real Gentle Shell, so sessions, memories and sign-ins are the real ones, and an agent edits the folder you open (hence the empty `mktemp -d` folder above). The toolchain the app installs (Maestro, Java, music, the diagram renderer) isn't in the new folder; link it if a test needs it: `ln -s "$HOME/Library/Application Support/0xenz0-dev-shell/toolchain" "$sandbox/toolchain"`.
 
 ### Temporary HOME (first run)
 
@@ -245,7 +245,7 @@ To measure, run the release build in an isolated `HOME` and sample it: `ps -o %c
 
 ### Diagnostics
 
-For a report from someone else's machine ("it eats CPU with many agents", "this theme is heavy"), the app records itself. In **Configuration › General › Diagnostics** the person presses *Start recording*, reproduces the problem, and presses *Stop and show file*, which reveals the file in Finder or Explorer to drag into the issue (`features/settings/diagnostics.rs`). To record from launch instead, quit the app and start it with `GENTLE_SHELL_GPUI_DIAGNOSTICS=1` or `--diagnostics` (a launch while it runs is forwarded and records nothing). Every second `features/diagnostics/` appends one JSON line to `<data dir>/gentle-shell-gpui/diagnostics/diagnostics-<UTC>.jsonl`:
+For a report from someone else's machine ("it eats CPU with many agents", "this theme is heavy"), the app records itself. In **Configuration › General › Diagnostics** the person presses *Start recording*, reproduces the problem, and presses *Stop and show file*, which reveals the file in Finder or Explorer to drag into the issue (`features/settings/diagnostics.rs`). To record from launch instead, quit the app and start it with `GENTLE_SHELL_GPUI_DIAGNOSTICS=1` or `--diagnostics` (a launch while it runs is forwarded and records nothing). Every second `features/diagnostics/` appends one JSON line to `<data dir>/0xenz0-dev-shell/diagnostics/diagnostics-<UTC>.jsonl`:
 
 - **The app process:** CPU, memory, windows, the active theme and its scene motion.
 - **Frames requested by source line:** `ui::request_animation_frame` (call it instead of `window.request_animation_frame`), `ui::request_frame_in`, `ui::request_slow_frame` and the live indicators (`ui::pulse`, `ui::spinner`, `ui::shimmer`, `ui::orbit`), counted with `#[track_caller]` (an indicator on an agent's live layer counts under the line that builds it); renders of `Workspace`, `SessionView`, `LiveLayer` and `TerminalView`; wakeups of the poll loops that call `shared::diagnostics::tick()`. A repeating `with_animation` isn't counted by line; it shows in the renders.
@@ -258,7 +258,7 @@ A line holds numbers, source locations and executable names only: no prompts, pa
 
 #### Crash log
 
-A panic is written to `<data dir>/gentle-shell-gpui/crash.log` before Rust's own hook prints it to stderr (`features/diagnostics/crash.rs`, installed first thing in `main`, so the agents' commands that run the same binary write there too). A release build on Windows has no console, and a panic where Rust can't unwind (a window procedure or another callback from the system) aborts the process (`0xc0000409`, fast-fail 7) with nothing else to read, so this file is where such a crash is explained. Each entry (`gentle_core::diagnostics::crash_entry`) starts with `===`, the time in UTC, the version and the system, then the thread, the source location, the message (cut at 4 KB) and the backtrace with every frame's address; on Windows also the `image base`, so a frame's address minus it can be compared with the *Fault offset* of the event log. When it exists, **Configuration › General › Diagnostics** shows a *Show crash log* button. Unlike a recording, a panic message may quote text from the app (a file name, part of a prompt): read the entry before attaching it to an issue. A crash that is not a panic (an allocation failure, a stack overflow, a fault in native code) does not reach the hook and leaves no entry.
+A panic is written to `<data dir>/0xenz0-dev-shell/crash.log` before Rust's own hook prints it to stderr (`features/diagnostics/crash.rs`, installed first thing in `main`, so the agents' commands that run the same binary write there too). A release build on Windows has no console, and a panic where Rust can't unwind (a window procedure or another callback from the system) aborts the process (`0xc0000409`, fast-fail 7) with nothing else to read, so this file is where such a crash is explained. Each entry (`gentle_core::diagnostics::crash_entry`) starts with `===`, the time in UTC, the version and the system, then the thread, the source location, the message (cut at 4 KB) and the backtrace with every frame's address; on Windows also the `image base`, so a frame's address minus it can be compared with the *Fault offset* of the event log. When it exists, **Configuration › General › Diagnostics** shows a *Show crash log* button. Unlike a recording, a panic message may quote text from the app (a file name, part of a prompt): read the entry before attaching it to an issue. A crash that is not a panic (an allocation failure, a stack overflow, a fault in native code) does not reach the hook and leaves no entry.
 
 ## Commits and pull requests
 

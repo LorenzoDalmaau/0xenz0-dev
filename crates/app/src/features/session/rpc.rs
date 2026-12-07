@@ -1503,7 +1503,7 @@ impl SessionView {
     ) {
         if self.process().is_none() {
             done(
-                Err("Gentle Shell is still starting in this tab; try again in a moment.".into()),
+                Err("0xenzo Shell is still starting in this tab; try again in a moment.".into()),
                 cx,
             );
             return;
@@ -1513,7 +1513,7 @@ impl SessionView {
             let outcome = match result {
                 Ok(data) if data["disposition"] == "handled" => Ok(()),
                 Ok(data) => Err(format!(
-                    "Gentle Shell did not run {text} (disposition {}). Is gentle-pi up to date?",
+                    "0xenzo Shell did not run {text} (disposition {}). Is gentle-pi up to date?",
                     data["disposition"]
                 )),
                 Err(error) => Err(format!("{error:#}")),

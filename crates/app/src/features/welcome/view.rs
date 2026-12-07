@@ -17,9 +17,18 @@ use crate::shared::ui::ScrollArea as _;
 /// The client-drawn title bar (Windows, Linux) keeps its window controls
 /// visible above the screen; on macOS the screen fills the window under the
 /// native traffic lights.
-const TITLE_BAR: f32 = 36.;
+pub(super) const TITLE_BAR: f32 = 36.;
 /// The banner is ~175 px wide per unit of scale.
 const BANNER_SCALE: f32 = 2.6;
+
+/// The screen's soft glow from the top, starting at `top`.
+pub(super) fn glow(top: Hsla) -> Div {
+    div().absolute().inset_0().bg(linear_gradient(
+        180.,
+        linear_color_stop(top, 0.),
+        linear_color_stop(ui::petal().opacity(0.), 0.6),
+    ))
+}
 
 impl WelcomeView {
     fn render_banner(&self, ready: bool) -> AnyElement {
@@ -177,39 +186,17 @@ impl Render for WelcomeView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .bg(ui::screen_bg())
-            .child(
-                // A soft glow from the top: petal while setting up, green once
-                // everything required is ready, a brighter petal for the
-                // entrance.
-                div().absolute().inset_0().bg(linear_gradient(
-                    180.,
-                    linear_color_stop(
-                        if entrance {
-                            ui::petal().opacity(0.18)
-                        } else if ready {
-                            ui::success().opacity(0.10)
-                        } else {
-                            ui::petal().opacity(0.10)
-                        },
-                        0.,
-                    ),
-                    linear_color_stop(ui::petal().opacity(0.), 0.6),
-                )),
-            );
+            // A soft glow from the top: petal while setting up, green once
+            // everything required is ready, a brighter petal for the entrance.
+            .child(glow(if entrance {
+                finale::glow_top()
+            } else if ready {
+                ui::success().opacity(0.10)
+            } else {
+                ui::petal().opacity(0.10)
+            }));
         if entrance {
-            // The entrance, then the screen dissolves into the app.
-            return root
-                .child(finale::render(self.banner))
-                .with_animation(
-                    "welcome-dissolve",
-                    Animation::new(finale::FINALE),
-                    |el, t| {
-                        let fade = ((t - finale::DISSOLVE) / (1. - finale::DISSOLVE)).clamp(0., 1.);
-                        // Smoothstep: eases into the fade and out of it.
-                        el.opacity(1. - fade * fade * (3. - 2. * fade))
-                    },
-                )
-                .into_any_element();
+            return finale::play(root, self.banner).into_any_element();
         }
         root.child(
             v_flex()
