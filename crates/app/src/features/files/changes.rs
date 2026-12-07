@@ -114,11 +114,24 @@ impl Repo {
     }
 }
 
-/// What Amend rewrites: the commit at HEAD of `toplevel` when it was turned on.
+/// What Amend rewrites: HEAD of `toplevel` when it was turned on, on
+/// `branch` (`None` when detached) at commit `head`.
 #[derive(Clone, Debug, PartialEq)]
 struct AmendTarget {
     toplevel: PathBuf,
+    branch: Option<String>,
     head: String,
+    /// Which turning-on this is: the last message read for an earlier one
+    /// is not this one's.
+    activation: u64,
+}
+
+impl AmendTarget {
+    /// Whether `repo` still has HEAD where Amend was turned on.
+    fn holds_in(&self, repo: &Repo) -> bool {
+        repo.tree.branch.head == self.branch
+            && repo.tree.branch.oid.as_deref() == Some(self.head.as_str())
+    }
 }
 
 /// One row of the virtualized list; every kind is [`ROW_HEIGHT`] tall.
@@ -171,9 +184,15 @@ pub struct ChangesView {
     summary: Entity<InputState>,
     description: Entity<TextareaState>,
     stash_message: Entity<InputState>,
-    /// While Amend is on: the work tree and the commit (its HEAD then) it
-    /// rewrites. Moving to another work tree, or HEAD moving, turns it off.
+    /// While Amend is on: the work tree, branch and commit (its HEAD then) it
+    /// rewrites. Moving to another work tree, or HEAD moving to another
+    /// branch or commit, turns it off.
     amend: Option<AmendTarget>,
+    /// Times Amend was turned on, to tell its activations apart.
+    amend_activations: u64,
+    /// Bumped by every edit the user makes in the summary or description
+    /// (erasing included): Amend's prefill never replaces what was typed.
+    draft_edits: u64,
     /// Bumped whenever the work tree shown changes; results of commits,
     /// messages and operations started on an earlier one are dropped.
     context: u64,
@@ -224,9 +243,16 @@ impl ChangesView {
         let focus = cx.focus_handle();
         // The commit button follows the summary.
         let subscriptions = vec![
-            cx.subscribe(&summary, |_, _, event: &InputEvent, cx| {
+            // `set_value` emits nothing, so these count only the user's edits.
+            cx.subscribe(&summary, |this, _, event: &InputEvent, cx| {
                 if let InputEvent::Change = event {
+                    this.draft_edits += 1;
                     cx.notify();
+                }
+            }),
+            cx.subscribe(&description, |this, _, event: &InputEvent, _| {
+                if let InputEvent::Change = event {
+                    this.draft_edits += 1;
                 }
             }),
             // A language chosen later: the commit box's three fields keep the
@@ -253,6 +279,8 @@ impl ChangesView {
             description,
             stash_message,
             amend: None,
+            amend_activations: 0,
+            draft_edits: 0,
             context: 0,
             clear_draft: false,
             generating: false,
@@ -426,12 +454,11 @@ impl ChangesView {
         {
             return;
         }
-        // Amend rewrites the commit it was turned on for, never a newer HEAD.
+        // Amend rewrites the commit it was turned on for, on that branch (or
+        // detached): never a newer HEAD, nor the same commit on another ref.
         let amend_gone = self.amend.as_ref().is_some_and(|target| {
-            repo.as_ref().is_some_and(|repo| {
-                repo.toplevel == target.toplevel
-                    && repo.tree.branch.oid.as_deref() != Some(target.head.as_str())
-            })
+            repo.as_ref()
+                .is_some_and(|repo| repo.toplevel == target.toplevel && !target.holds_in(repo))
         });
         if amend_gone {
             self.leave_context();
@@ -847,10 +874,13 @@ impl ChangesView {
         let Some(toplevel) = self.toplevel() else {
             return;
         };
-        // Amend acts only on the work tree it was turned on in.
+        // Amend acts only on the work tree, branch and commit it was turned on
+        // for; git checks the branch and commit again right before amending.
         let amend = match &self.amend {
             Some(target) if target.toplevel != toplevel => return,
-            target => target.as_ref().map(|target| target.head.clone()),
+            target => target
+                .as_ref()
+                .map(|target| (target.branch.clone(), target.head.clone())),
         };
         let summary = self.summary_text(cx);
         if summary.is_empty() && amend.is_none() {
@@ -874,15 +904,23 @@ impl ChangesView {
                 .background_executor()
                 .spawn(async move {
                     let mut committed = false;
-                    let result = git::commit(&toplevel, &summary, &description, amend.as_deref())
-                        .and_then(|()| {
-                            committed = true;
-                            if push {
-                                git::push(&toplevel).map_err(|e| format!("{push_failed} {e}"))
-                            } else {
-                                Ok(())
-                            }
-                        });
+                    let result = git::commit(
+                        &toplevel,
+                        &summary,
+                        &description,
+                        amend.as_ref().map(|(branch, head)| git::AmendOf {
+                            branch: branch.as_deref(),
+                            head: head.as_str(),
+                        }),
+                    )
+                    .and_then(|()| {
+                        committed = true;
+                        if push {
+                            git::push(&toplevel).map_err(|e| format!("{push_failed} {e}"))
+                        } else {
+                            Ok(())
+                        }
+                    });
                     let tree = Repo::read(&root, toplevel);
                     (committed, result, tree)
                 })
@@ -945,6 +983,13 @@ impl ChangesView {
         });
     }
 
+    /// Whether the message read for `target` may fill the box: that same
+    /// activation of Amend is still on, and nothing was written in the
+    /// summary or description since it was turned on (`edits` then).
+    fn takes_prefill(&self, target: &AmendTarget, edits: u64) -> bool {
+        self.amend.as_ref() == Some(target) && self.draft_edits == edits
+    }
+
     /// Amending with empty fields starts from the last commit's message.
     fn toggle_amend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settle_draft(window, cx);
@@ -953,21 +998,29 @@ impl ChangesView {
             return;
         }
         // The commit to rewrite is HEAD of the work tree shown, as last read.
-        let target = self.toplevel().and_then(|toplevel| {
-            let head = self.repo.as_ref()?.as_ref()?.tree.branch.oid.clone()?;
-            Some(AmendTarget { toplevel, head })
+        let toplevel = self.toplevel();
+        let target = toplevel.and_then(|toplevel| {
+            let branch = &self.repo.as_ref()?.as_ref()?.tree.branch;
+            Some(AmendTarget {
+                toplevel,
+                branch: branch.head.clone(),
+                head: branch.oid.clone()?,
+                activation: self.amend_activations + 1,
+            })
         });
         let Some(target) = target else {
             return;
         };
+        self.amend_activations = target.activation;
         self.amend = Some(target.clone());
         let empty =
             self.summary_text(cx).is_empty() && self.description.read(cx).value().trim().is_empty();
         if !empty {
             return;
         }
+        let edits = self.draft_edits;
         cx.spawn_in(window, async move |this, cx| {
-            let AmendTarget { toplevel, head } = target.clone();
+            let (toplevel, head) = (target.toplevel.clone(), target.head.clone());
             let message = cx
                 .background_executor()
                 .spawn(async move { git::last_commit_message(&toplevel, &head) })
@@ -976,8 +1029,7 @@ impl ChangesView {
                 return;
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                // Only into the box of the Amend that asked for it.
-                if this.amend.as_ref() == Some(&target) && this.summary_text(cx).is_empty() {
+                if this.takes_prefill(&target, edits) {
                     this.summary
                         .update(cx, |state, cx| state.set_value(summary, window, cx));
                     this.description
@@ -1976,7 +2028,7 @@ fn parse_commit_message(reply: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AmendTarget, ChangeGroup, ChangesView, Line, Repo, parse_commit_message,
+        AmendTarget, ChangeGroup, ChangesView, InputEvent, Line, Repo, parse_commit_message,
         read_group_by_folder, write_group_by_folder,
     };
     use gentle_core::git::status::parse_status_v2;
@@ -2102,11 +2154,17 @@ mod tests {
         });
     }
 
-    /// A clean work tree at `toplevel` whose HEAD is `oid`.
+    /// A clean work tree at `toplevel` whose HEAD is `oid` on `main`.
     fn clean_repo(toplevel: &std::path::Path, oid: &str) -> Repo {
+        on_branch(toplevel, "main", oid)
+    }
+
+    /// A clean work tree at `toplevel` whose HEAD is `oid` on `branch`
+    /// (`(detached)` for none).
+    fn on_branch(toplevel: &std::path::Path, branch: &str, oid: &str) -> Repo {
         Repo {
             toplevel: toplevel.to_path_buf(),
-            tree: parse_status_v2(&format!("# branch.oid {oid}\0# branch.head main\0")),
+            tree: parse_status_v2(&format!("# branch.oid {oid}\0# branch.head {branch}\0")),
             repository: None,
             stashes: 0,
         }
@@ -2134,7 +2192,9 @@ mod tests {
                     view.amend,
                     Some(AmendTarget {
                         toplevel: root.clone(),
-                        head: "aaaa".into()
+                        branch: Some("main".into()),
+                        head: "aaaa".into(),
+                        activation: 1,
                     })
                 );
                 assert_eq!(view.toplevel(), Some(root.clone()));
@@ -2181,6 +2241,101 @@ mod tests {
                 view.settle_draft(window, cx);
                 assert_eq!(view.summary_text(cx), "");
             });
+        });
+    }
+
+    #[gpui::test]
+    fn amend_turns_off_when_the_ref_changes_at_the_same_commit(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(gpui_kit::init);
+        let root = std::env::temp_dir().join("shop");
+        let (view, cx) =
+            cx.add_window_view(|window, cx| ChangesView::new(root.clone(), window, cx));
+        // Turn Amend on over `start`, with a draft so no message is read.
+        let amend_on = |view: &mut ChangesView,
+                        start: Repo,
+                        window: &mut gpui_kit::Window,
+                        cx: &mut gpui_kit::Context<ChangesView>| {
+            view.apply(Some(start), cx);
+            // The draft a turned-off Amend left goes first, as on screen.
+            view.settle_draft(window, cx);
+            view.summary
+                .update(cx, |state, cx| state.set_value("fix: x", window, cx));
+            view.toggle_amend(window, cx);
+            assert!(view.amend.is_some());
+        };
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.visible = false;
+                // Another branch checked out at the very same commit.
+                amend_on(view, on_branch(&root, "main", "aaaa"), window, cx);
+                view.apply(Some(on_branch(&root, "feature", "aaaa")), cx);
+                assert_eq!(view.amend, None);
+                assert!(view.error.is_some());
+
+                // A branch, then a detached HEAD at that commit.
+                amend_on(view, on_branch(&root, "main", "aaaa"), window, cx);
+                view.apply(Some(on_branch(&root, "(detached)", "aaaa")), cx);
+                assert_eq!(view.amend, None);
+
+                // Detached, then a branch at that commit.
+                amend_on(view, on_branch(&root, "(detached)", "aaaa"), window, cx);
+                assert_eq!(view.amend.as_ref().unwrap().branch, None);
+                view.apply(Some(on_branch(&root, "main", "aaaa")), cx);
+                assert_eq!(view.amend, None);
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn amend_prefill_belongs_to_its_activation_and_never_replaces_typing(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let root = std::env::temp_dir().join("shop");
+        let (view, cx) =
+            cx.add_window_view(|window, cx| ChangesView::new(root.clone(), window, cx));
+        // Each `cx.update` ends with the inputs' change events delivered.
+        let first = cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.visible = false;
+                view.apply(Some(clean_repo(&root, "aaaa")), cx);
+                // A draft, so turning Amend on reads no message (no git here).
+                view.summary
+                    .update(cx, |state, cx| state.set_value("fix: x", window, cx));
+                view.toggle_amend(window, cx);
+                // Cleared by the app (as Amend's draft is): not an edit.
+                view.summary
+                    .update(cx, |state, cx| state.set_value("", window, cx));
+                view.amend.clone().unwrap()
+            })
+        });
+        let edits = cx.update(|_, cx| view.read(cx).draft_edits);
+        cx.update(|_, cx| assert!(view.read(cx).takes_prefill(&first, edits)));
+
+        // Typed into the description while the message was being read (the
+        // input reports a keystroke as a change).
+        cx.update(|_, cx| {
+            view.update(cx, |view, cx| {
+                view.description
+                    .update(cx, |_, cx| cx.emit(InputEvent::Change));
+            })
+        });
+        cx.update(|_, cx| assert!(!view.read(cx).takes_prefill(&first, edits)));
+
+        // Off and on again: the first activation's message is stale.
+        let second = cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.toggle_amend(window, cx);
+                view.toggle_amend(window, cx);
+                view.amend.clone().unwrap()
+            })
+        });
+        assert_eq!(second.activation, first.activation + 1);
+        let edits = cx.update(|_, cx| view.read(cx).draft_edits);
+        cx.update(|_, cx| {
+            let view = view.read(cx);
+            assert!(!view.takes_prefill(&first, edits));
+            assert!(view.takes_prefill(&second, edits));
         });
     }
 

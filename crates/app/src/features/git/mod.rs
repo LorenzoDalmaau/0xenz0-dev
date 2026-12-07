@@ -17,8 +17,8 @@ mod refs;
 mod snapshot;
 
 pub use changes::{
-    commit, discard, last_commit_message, push, stage, stage_tracked, staged_diff, stash_count,
-    stash_push, unstage, unstage_all, work_tree,
+    AmendOf, commit, discard, last_commit_message, push, stage, stage_tracked, staged_diff,
+    stash_count, stash_push, unstage, unstage_all, work_tree,
 };
 pub use gentle_core::git::log::{Commit, Graph};
 pub use gentle_core::git::refs::{RefEntry, RefsSnapshot, Worktree};
@@ -239,20 +239,43 @@ mod tests {
         discard(&top, &entry, true).unwrap();
         assert!(work_tree(&top).unwrap().entries.is_empty());
         // Amend rewrites only the commit it was turned on for.
+        fn on_main(head: &str) -> AmendOf<'_> {
+            AmendOf {
+                branch: Some("main"),
+                head,
+            }
+        }
         let first = changes::head(&top).unwrap();
         // A new message, so the rewrite never reproduces the same object id.
-        commit(&top, "feat: first, amended", "", Some(&first)).unwrap();
+        commit(&top, "feat: first, amended", "", Some(on_main(&first))).unwrap();
         let amended = changes::head(&top).unwrap();
         assert_ne!(amended, first);
-        assert!(commit(&top, "fix: stale", "", Some(&first)).is_err());
+        assert!(commit(&top, "fix: stale", "", Some(on_main(&first))).is_err());
         assert_eq!(changes::head(&top).as_deref(), Some(amended.as_str()));
         assert_eq!(last_commit_message(&top, &first).unwrap().0, "feat: first");
         // An empty summary keeps the message.
-        commit(&top, "", "", Some(&amended)).unwrap();
+        commit(&top, "", "", Some(on_main(&amended))).unwrap();
+        let amended = changes::head(&top).unwrap();
         assert_eq!(
             last_commit_message(&top, "HEAD").unwrap().0,
             "feat: first, amended"
         );
+        // Another branch at the same commit is another target.
+        sh(&["checkout", "-q", "-b", "other"]);
+        assert!(commit(&top, "fix: wrong branch", "", Some(on_main(&amended))).is_err());
+        assert_eq!(changes::head(&top).as_deref(), Some(amended.as_str()));
+        // So is a detached HEAD at that commit, both ways.
+        sh(&["checkout", "-q", "--detach"]);
+        assert!(commit(&top, "fix: detached", "", Some(on_main(&amended))).is_err());
+        assert_eq!(changes::head(&top).as_deref(), Some(amended.as_str()));
+        let detached = AmendOf {
+            branch: None,
+            head: &amended,
+        };
+        sh(&["checkout", "-q", "main"]);
+        assert!(commit(&top, "fix: back on main", "", Some(detached)).is_err());
+        assert_eq!(changes::head(&top).as_deref(), Some(amended.as_str()));
+        sh(&["branch", "-q", "-D", "other"]);
 
         // Stash, refs and the footer numbers.
         std::fs::write(dir.join("new.txt"), "x\n").unwrap();

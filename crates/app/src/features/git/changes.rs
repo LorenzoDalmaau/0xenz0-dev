@@ -126,23 +126,35 @@ pub fn stash_push(toplevel: &Path, message: &str) -> Result<(), String> {
     run(toplevel, &args).map(drop)
 }
 
-/// `git commit`; `amend` names the commit to rewrite, which must still be
-/// HEAD. An amend with an empty summary keeps the old message.
+/// The commit an amend may rewrite: the branch HEAD is on (`None` when
+/// detached) and HEAD's object id, as they were when Amend was turned on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AmendOf<'a> {
+    pub branch: Option<&'a str>,
+    pub head: &'a str,
+}
+
+/// `git commit`; with `amend`, HEAD must still be on that branch (or still
+/// detached) at that commit, or nothing is rewritten. An amend with an empty
+/// summary keeps the old message.
 pub fn commit(
     toplevel: &Path,
     summary: &str,
     description: &str,
-    amend: Option<&str>,
+    amend: Option<AmendOf>,
 ) -> Result<(), String> {
     let (summary, description) = (summary.trim(), description.trim());
     let mut args = vec!["commit"];
     if let Some(expected) = amend {
-        // shortcut: checked just before `git commit --amend`, not atomically;
-        // a commit landing in between still wins. Upgrade to commit-tree +
-        // `update-ref HEAD <new> <expected>` if that race ever matters.
-        if head(toplevel).as_deref() != Some(expected) {
+        // shortcut: the branch and commit are checked just before
+        // `git commit --amend`, not atomically: a checkout or commit landing
+        // between the check and git's own HEAD update still wins. Upgrade to
+        // commit-tree + `update-ref <ref> <new> <expected>` if that race matters.
+        let branch = expected.branch.map(|b| format!("refs/heads/{b}"));
+        if head_ref(toplevel) != branch || head(toplevel).as_deref() != Some(expected.head) {
             return Err(
-                "HEAD is no longer the commit Amend was turned on for; nothing was amended".into(),
+                "HEAD is no longer the branch and commit Amend was turned on for; nothing was amended"
+                    .into(),
             );
         }
         args.push("--amend");
@@ -186,6 +198,12 @@ pub fn push(toplevel: &Path) -> Result<(), String> {
 pub fn head(toplevel: &Path) -> Option<String> {
     let oid = git(toplevel, &["rev-parse", "--verify", "-q", "HEAD"])?;
     Some(oid.trim().to_string()).filter(|oid| !oid.is_empty())
+}
+
+/// The full ref HEAD points at (`refs/heads/main`); `None` when detached.
+fn head_ref(toplevel: &Path) -> Option<String> {
+    let name = git(toplevel, &["symbolic-ref", "-q", "HEAD"])?;
+    Some(name.trim().to_string()).filter(|name| !name.is_empty())
 }
 
 /// Commit `rev`'s message as `(summary, description)`.
