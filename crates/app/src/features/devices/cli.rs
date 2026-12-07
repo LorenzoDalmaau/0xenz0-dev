@@ -69,7 +69,9 @@ pub fn run(args: Vec<String>) -> i32 {
         ..Default::default()
     });
     if !sent {
-        eprintln!("gentle-device: the Gentle Shell app isn't running. Open it, then try again.");
+        eprintln!(
+            "gentle-device: the 0xenz0-dev Shell app isn't running. Open it, then try again."
+        );
         return 1;
     }
     match request {

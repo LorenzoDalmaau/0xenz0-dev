@@ -499,7 +499,7 @@ impl SettingsView {
         let state = cx.global::<themes::Themes>();
         let active = state.active_theme().clone();
         let groups = [
-            (themes::Source::Gentle, "Gentle Shell".to_string()),
+            (themes::Source::Gentle, "0xenz0-dev Shell".to_string()),
             (
                 themes::Source::App,
                 language::text(cx, "settings.appearance.theme.group_animated"),

@@ -673,7 +673,7 @@ mod tests {
             status("gentle-shell 4.7.0-main.ce3ae68fd64e\npi 1.5.2\n"),
             (
                 Status::Outdated(
-                    "gentle-shell 4.7.0-main.ce3ae68fd64e — needs 4.8.0 or newer for Gentle Desktop"
+                    "gentle-shell 4.7.0-main.ce3ae68fd64e — needs 4.8.0 or newer for 0xenz0-dev Shell"
                         .into()
                 ),
                 Fix::Auto

@@ -200,7 +200,7 @@ fn browser_at(
     let record = read_record(path)?;
     let addr = SocketAddr::from(([127, 0, 0, 1], record.port));
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(400))
-        .map_err(|_| "the Gentle Shell app isn't running".to_string())?;
+        .map_err(|_| "the 0xenz0-dev Shell app isn't running".to_string())?;
     let _ = stream.set_read_timeout(Some(timeout));
     let message = Message {
         token: record.token,
@@ -502,7 +502,7 @@ mod tests {
 
         std::fs::write(&path, r#"{"port":1,"token":"x","pid":1}"#).unwrap();
         let silent = super::browser_at(&path, &op, wait).unwrap_err();
-        assert_eq!(silent, "the Gentle Shell app isn't running");
+        assert_eq!(silent, "the 0xenz0-dev Shell app isn't running");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
