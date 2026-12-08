@@ -417,8 +417,8 @@ pub fn engram_latest() -> Result<String, String> {
         .ok_or_else(|| words.engram_github_unreadable.clone())
 }
 
-/// The latest Engram release binary into `<toolchain>/bin`, verified when
-/// the release publishes checksums.
+/// The latest Engram release binary into `<toolchain>/bin`, verified
+/// against the checksums its release publishes.
 pub fn install_engram_release(log: &Log, words: &Words) -> Result<(), String> {
     let toolchain = toolchain_dir().ok_or_else(|| words.no_data_dir.clone())?;
     let (_staging, found, version) =
@@ -437,9 +437,25 @@ pub fn install_engram_release(log: &Log, words: &Words) -> Result<(), String> {
     Ok(())
 }
 
+/// The checksums list of an Engram release's `assets`; a release without
+/// one is refused, since nothing could vouch for its archive.
+fn engram_checksums<'a>(
+    version: &str,
+    assets: &'a [(String, String)],
+    words: &Words,
+) -> Result<&'a str, String> {
+    assets
+        .iter()
+        .find(|(n, _)| n.ends_with("checksums.txt"))
+        .map(|(_, u)| u.as_str())
+        .ok_or_else(|| format!("Engram {version} {}", words.download_no_checksums))
+}
+
 /// The latest Engram release built for `os` and `arch`, downloaded,
-/// verified when the release publishes checksums, and unpacked: its binary
-/// (inside the returned staging folder) and version.
+/// verified against its release's checksums before anything is unpacked,
+/// and unpacked: its binary (inside the returned staging folder) and
+/// version. Every Engram install (this computer, an update, a WSL distro or
+/// other backend) comes through here.
 pub fn download_engram(
     os: &str,
     arch: &str,
@@ -458,22 +474,14 @@ pub fn download_engram(
         .find(|(n, _)| *n == name)
         .map(|(_, u)| u.clone())
         .ok_or_else(|| format!("Engram {} {} {name}.", release.version, words.has_no))?;
-    let sums_url = release
-        .assets
-        .iter()
-        .find(|(n, _)| n.ends_with("checksums.txt"))
-        .map(|(_, u)| u.clone());
+    // Before downloading: without checksums there is nothing to install.
+    let sums_url = engram_checksums(&release.version, &release.assets, words)?;
     let staging = Staging::new(&toolchain, "engram-download", words)?;
     let archive = staging.0.join(&name);
     log(format!("{} {name}…", words.download_downloading));
     let digest = download(&url, &archive, log, words)?;
-    match sums_url {
-        Some(sums_url) => {
-            verify(&name, &digest, &get_text(&sums_url, false, words)?, words)?;
-            log(words.download_verified.clone());
-        }
-        None => log(words.download_no_checksums.clone()),
-    }
+    verify(&name, &digest, &get_text(sums_url, false, words)?, words)?;
+    log(words.download_verified.clone());
     let unpacked = staging.0.join("unpacked");
     extract(&archive, &unpacked, words)?;
     let exe = if os == "windows" {
@@ -981,6 +989,41 @@ mod tests {
             release.assets,
             vec![("checksums.txt".to_string(), "https://x/c".to_string())]
         );
+    }
+
+    #[test]
+    fn engram_installs_only_a_download_its_checksums_vouch_for() {
+        let words = Words::english();
+        let archive = "engram_1.12.0_windows_amd64.zip";
+        let good = "a".repeat(64);
+        let assets = |names: &[&str]| -> Vec<(String, String)> {
+            names
+                .iter()
+                .map(|n| (n.to_string(), format!("https://x/{n}")))
+                .collect()
+        };
+
+        // Positive: the release lists its checksums, and the digest matches.
+        let listed = assets(&[archive, "engram_1.12.0_checksums.txt"]);
+        assert_eq!(
+            engram_checksums("1.12.0", &listed, &words),
+            Ok("https://x/engram_1.12.0_checksums.txt")
+        );
+        let sums = format!("{good}  {archive}\n{}  other.tar.gz\n", "b".repeat(64));
+        assert_eq!(verify(archive, &good, &sums, &words), Ok(()));
+
+        // Negative: no checksums published at all.
+        let missing = engram_checksums("1.12.0", &assets(&[archive]), &words).unwrap_err();
+        assert!(missing.starts_with("Engram 1.12.0 ") && missing.contains("refusing"));
+        // Negative: a digest that doesn't match.
+        assert!(verify(archive, &"c".repeat(64), &sums, &words).is_err());
+        // Negative: the list has no line for this archive.
+        let other = format!("{good}  engram_1.12.0_linux_amd64.tar.gz\n");
+        assert!(verify(archive, &good, &other, &words).is_err());
+        // Negative: an unreadable or malformed list.
+        assert!(verify(archive, &good, "not a checksums file", &words).is_err());
+        assert!(verify(archive, &good, &format!("xyz  {archive}\n"), &words).is_err());
+        assert!(verify(archive, &good, "", &words).is_err());
     }
 
     #[test]

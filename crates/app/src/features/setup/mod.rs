@@ -44,7 +44,6 @@ pub enum CheckId {
 pub enum Need {
     Required,
     Recommended,
-    Optional,
 }
 
 /// The text says what was found, or why not.
@@ -228,6 +227,8 @@ pub struct Words {
     remote_provider_none: String,
     remote_git_missing: String,
     remote_engram_missing: String,
+    engram_exists_prefix: String,
+    engram_exists_suffix: String,
     remote_go_not_needed: String,
     remote_node_missing: String,
     remote_set_up: String,
@@ -459,6 +460,8 @@ impl Words {
             remote_provider_none: text("setup.remote.provider_none"),
             remote_git_missing: text("setup.remote.git_missing"),
             remote_engram_missing: text("setup.remote.engram_missing"),
+            engram_exists_prefix: text("setup.engram.exists_prefix"),
+            engram_exists_suffix: text("setup.engram.exists_suffix"),
             remote_go_not_needed: text("setup.remote.go_not_needed"),
             remote_node_missing: text("setup.remote.node_missing"),
             remote_set_up: text("setup.remote.set_up"),
@@ -678,7 +681,7 @@ fn meta(id: CheckId) -> (&'static str, &'static str, Need) {
         CheckId::Engram => (
             "setup.check.engram.title",
             "setup.check.engram.summary",
-            Need::Optional,
+            Need::Recommended,
         ),
     }
 }
@@ -891,7 +894,7 @@ mod tests {
         assert_eq!(meta(Node).2, Need::Required);
         assert_eq!(meta(Provider).2, Need::Required);
         assert_eq!(meta(Git).2, Need::Recommended);
-        assert_eq!(meta(Engram).2, Need::Optional);
+        assert_eq!(meta(Engram).2, Need::Recommended);
     }
 
     #[test]
