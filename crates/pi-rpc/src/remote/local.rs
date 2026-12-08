@@ -17,6 +17,9 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// Internal startup contract between the fork's Desktop and its companion.
+pub const DESKTOP_LOCAL_ONLY_ENV: &str = "OXENZ0_LOCAL_SERVER_ONLY";
+
 /// How long starting the server and its `hello` may take.
 const HELLO_DEADLINE: Duration = Duration::from_secs(30);
 
@@ -117,6 +120,7 @@ fn attempt(program: &Path, env: &[(String, OsString)]) -> Result<(Connection, Va
     match reply {
         Some(reply) => {
             check_hello(&reply)?;
+            check_desktop_mode(&reply, env)?;
             Ok((connection, reply))
         }
         None => {
@@ -133,9 +137,32 @@ fn attempt(program: &Path, env: &[(String, OsString)]) -> Result<(Connection, Va
     }
 }
 
+fn check_desktop_mode(reply: &Value, env: &[(String, OsString)]) -> Result<()> {
+    anyhow::ensure!(
+        !env.iter().any(|(key, _)| key == DESKTOP_LOCAL_ONLY_ENV) || reply["localOnly"] == true,
+        "The existing server is not running as a local-only Desktop companion"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_requires_local_only_before_issuing_commands() {
+        let desktop = [(DESKTOP_LOCAL_ONLY_ENV.into(), "1".into())];
+        for reply in [json!({"localOnly": false}), json!({})] {
+            assert_eq!(
+                check_desktop_mode(&reply, &desktop)
+                    .unwrap_err()
+                    .to_string(),
+                "The existing server is not running as a local-only Desktop companion"
+            );
+            assert!(check_desktop_mode(&reply, &[]).is_ok());
+        }
+        assert!(check_desktop_mode(&json!({"localOnly": true}), &desktop).is_ok());
+    }
 
     #[test]
     fn only_an_older_dotted_version_is_replaced() {

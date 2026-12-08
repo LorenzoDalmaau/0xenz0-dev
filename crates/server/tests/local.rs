@@ -94,8 +94,11 @@ fn desktop_companion_uses_local_stdio_without_loading_saved_remote_state() {
         .spawn()
         .unwrap();
     let client = Connection::plain(Stream::Child(bridge), "desktop-test".into()).unwrap();
-    let hello = plain::greet(&client, Duration::from_secs(10)).unwrap();
-    assert_eq!(hello.unwrap()["server"], env!("CARGO_PKG_VERSION"));
+    let hello = plain::greet(&client, Duration::from_secs(10))
+        .unwrap()
+        .unwrap();
+    assert_eq!(hello["server"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(hello["localOnly"], true);
     client.send(&json!({"type": "list"})).unwrap();
     let listed = plain::first_message(&client, Duration::from_secs(10)).unwrap();
     assert_eq!(listed["sessions"], json!([]));

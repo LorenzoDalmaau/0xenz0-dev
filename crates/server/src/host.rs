@@ -158,7 +158,7 @@ const FILE_DEADLINE: Duration = Duration::from_secs(5);
 /// so, until a client asks the server to stop.
 pub fn serve(paths: &Paths, options: &Options) -> Result<()> {
     // Desktop's private companion is for local sessions, not a headless remote host.
-    let local_only = std::env::var_os("OXENZ0_LOCAL_SERVER_ONLY").is_some();
+    let local_only = std::env::var_os(pi_rpc::remote::local::DESKTOP_LOCAL_ONLY_ENV).is_some();
     if local_only && options != &Options::default() {
         anyhow::bail!("Remote access is disabled for this Desktop companion");
     }
@@ -943,6 +943,9 @@ impl Server {
         }
         let mut hello = plain::hello();
         hello["server"] = json!(crate::VERSION);
+        if self.local_only {
+            hello["localOnly"] = json!(true);
+        }
         // `close` with `undo` keeps the agent that long (plain::closes_with_undo).
         hello["closeUndo"] = json!(true);
         hello["os"] = json!(std::env::consts::OS);

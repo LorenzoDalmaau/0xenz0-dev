@@ -197,7 +197,10 @@ fn companion(
                 "GENTLE_SHELL_SERVER_DIR".into(),
                 data.join("server").into_os_string(),
             ),
-            ("OXENZ0_LOCAL_SERVER_ONLY".into(), "1".into()),
+            (
+                pi_rpc::remote::local::DESKTOP_LOCAL_ONLY_ENV.into(),
+                "1".into(),
+            ),
         ],
     ))
 }
