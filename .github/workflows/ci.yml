@@ -73,6 +73,9 @@ jobs:
       - name: Validate translations
         run: node scripts/check-locales.mjs
 
+      - name: Run phone client unit tests (no server)
+        run: node --test crates/server/web/tests/app.test.mjs crates/server/web/tests/rich.test.mjs
+
   identity:
     name: Identity Quality Gates
     runs-on: ubuntu-latest
