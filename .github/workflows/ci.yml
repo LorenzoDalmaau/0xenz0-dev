@@ -56,8 +56,8 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --locked
 
-      - name: Build application
-        run: cargo build --locked -p gentle-shell-gpui
+      - name: Build application and server
+        run: cargo build --locked -p gentle-shell-gpui -p gentle-shell-server
 
   locales:
     name: Localization Quality Gates

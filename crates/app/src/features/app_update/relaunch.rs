@@ -65,7 +65,8 @@ pub(super) fn spawn_relaunch(target: &Path) -> io::Result<()> {
         .map(drop)
 }
 
-/// The previous exe a Windows update left behind next to `exe`.
+/// The previous exe and companion a Windows update left behind next to `exe`.
 pub(super) fn remove_leftovers(exe: &Path) {
     let _ = fs::remove_file(old_exe(exe));
+    let _ = fs::remove_file(old_exe(&super::install::server_beside(exe)));
 }
