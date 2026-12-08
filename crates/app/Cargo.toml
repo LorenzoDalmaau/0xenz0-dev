@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "gentle-shell-gpui"
+name = "0xenz0-dev-shell"
 path = "src/main.rs"
 
 [dependencies]

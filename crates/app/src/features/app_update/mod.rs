@@ -7,7 +7,10 @@
 //! app, and "Restart now" relaunches it once this process has quit.
 //!
 //! The cache and the "Skip this version" choice live in
-//! `<data dir>/gentle-shell-gpui/app-update.json`.
+//! `<data dir>/0xenz0-dev-shell/app-update.json`.
+//!
+//! 0xenz0-dev: the whole updater is off ([`ENABLED`]) until this fork has its
+//! own release pipeline; `scripts/check-identity.mjs` (R1, R2) keeps it so.
 
 use std::io;
 use std::path::PathBuf;
@@ -34,8 +37,11 @@ use relaunch::{remove_leftovers, spawn_relaunch};
 use release::{Outcome, platform_asset};
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
-pub const RELEASES_URL: &str =
-    "https://github.com/Gentleman-Programming/gentle-shell-gpui/releases";
+/// Off until this fork publishes its own releases: no check, no download, no
+/// file touched. Turning it on needs the release pipeline and a change to
+/// `scripts/check-identity.mjs` (rule R2) in the same pull request.
+pub const ENABLED: bool = false;
+pub const RELEASES_URL: &str = "https://github.com/LorenzoDalmaau/0xenz0-dev/releases";
 const SUMS: &str = "SHA256SUMS";
 /// The executable inside every archive (`.exe` on Windows).
 const BINARY: &str = "gentle-shell-gpui";
@@ -322,7 +328,7 @@ pub fn status(cx: &App) -> &Status {
 pub fn badge(cx: &App) -> Option<(String, String)> {
     let available = |version: &str| {
         format!(
-            "Gentle Shell {version} {}",
+            "0xenz0-dev Shell {version} {}",
             language::text(cx, "app_update.available")
         )
     };
@@ -342,7 +348,7 @@ pub fn badge(cx: &App) -> Option<(String, String)> {
         Status::Ready { release: r, .. } => Some((
             language::text(cx, "app_update.badge.restart"),
             format!(
-                "Gentle Shell {} {}",
+                "0xenz0-dev Shell {} {}",
                 r.version,
                 language::text(cx, "app_update.installed")
             ),
@@ -353,12 +359,24 @@ pub fn badge(cx: &App) -> Option<(String, String)> {
 
 /// Register the state and, for release builds, check in the background.
 pub fn init(cx: &mut App) {
+    start(std::env::current_exe().ok(), cx);
+}
+
+/// [`init`] for the app running from `exe`, whose leftovers startup removes.
+fn start(exe: Option<PathBuf>, cx: &mut App) {
     cx.set_global(AppUpdate {
         status: Status::Idle,
         _job: Task::ready(()),
     });
+    if !ENABLED {
+        return;
+    }
     cx.background_executor()
-        .spawn(async { remove_leftovers() })
+        .spawn(async move {
+            if let Some(exe) = exe {
+                remove_leftovers(&exe);
+            }
+        })
         .detach();
     if !is_dev(CURRENT) {
         check(false, cx);
@@ -368,7 +386,7 @@ pub fn init(cx: &mut App) {
 /// Ask GitHub (or, on startup, the six-hour cache). Startup failures stay
 /// quiet; a manual check reports them.
 pub fn check(manual: bool, cx: &mut App) {
-    if status(cx).busy() {
+    if !ENABLED || status(cx).busy() {
         return;
     }
     set_status(Status::Checking, cx);
@@ -395,6 +413,9 @@ pub fn check(manual: bool, cx: &mut App) {
 
 /// Download & install the offered release; only ever from a user's click.
 pub fn install(cx: &mut App) {
+    if !ENABLED {
+        return;
+    }
     let Some(release) = status(cx).installable().cloned() else {
         return;
     };
@@ -443,6 +464,9 @@ pub fn install(cx: &mut App) {
 
 /// "Skip this version": the startup check stays quiet until a newer one.
 pub fn skip(cx: &mut App) {
+    if !ENABLED {
+        return;
+    }
     let Some(release) = status(cx).installable().cloned() else {
         return;
     };
@@ -473,7 +497,7 @@ pub fn restart(cx: &mut App) {
         Err(e) => set_status(
             Status::Failed {
                 problem: Problem::new(format!(
-                    "Gentle Shell {} {} ({e}). {}",
+                    "0xenz0-dev Shell {} {} ({e}). {}",
                     release.version,
                     language::text(cx, "app_update.error.restart_prefix"),
                     language::text(cx, "app_update.error.restart_suffix")
@@ -519,5 +543,116 @@ mod test_support {
         fs::create_dir_all(&macos).unwrap();
         fs::write(macos.join(BINARY), body).unwrap();
         bundle
+    }
+}
+
+#[cfg(test)]
+mod disabled_tests {
+    use gpui_kit::TestAppContext;
+
+    use super::install::old_exe;
+    use super::test_support::{release, temp_dir};
+    use super::{ENABLED, Status, check, install, set_status, skip, start, status};
+
+    const _: () = assert!(
+        !ENABLED,
+        "the updater stays off until the fork's release pipeline"
+    );
+
+    #[gpui_kit::test]
+    fn startup_neither_checks_nor_removes_the_old_exe(cx: &mut TestAppContext) {
+        let dir = temp_dir("disabled-startup");
+        let exe = dir.join("0xenz0-dev-shell.exe");
+        let leftover = old_exe(&exe);
+        std::fs::write(&leftover, b"what remove_leftovers would delete").unwrap();
+
+        cx.update(|cx| start(Some(exe), cx));
+        cx.run_until_parked();
+
+        let kept = leftover.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            kept,
+            "startup removed the old exe with the updater disabled"
+        );
+        cx.update(|cx| assert_eq!(status(cx), &Status::Idle));
+    }
+
+    #[gpui_kit::test]
+    fn a_manual_check_does_nothing(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            start(None, cx);
+            check(true, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(status(cx), &Status::Idle));
+    }
+
+    #[gpui_kit::test]
+    fn install_does_nothing_with_an_update_offered(cx: &mut TestAppContext) {
+        // Its gate is the only thing between this state and a download.
+        let offered = Status::Available(release("99.0.0"));
+        cx.update(|cx| {
+            start(None, cx);
+            set_status(offered.clone(), cx);
+            install(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(status(cx), &offered));
+    }
+
+    /// Set in the child process that runs the skip test against its own data folder.
+    const SKIP_CHILD: &str = "OXENZ0_SKIP_TEST_CHILD";
+
+    /// Skip writes app-update.json in the data folder, so the test runs in a
+    /// child process whose `GENTLE_SHELL_GPUI_DATA_DIR` is a temporary folder:
+    /// a missing gate fails here without touching the user's data, and no
+    /// other test sees the variable.
+    #[gpui_kit::test]
+    fn skip_does_nothing_with_an_update_offered(cx: &mut TestAppContext) {
+        if let Some(dir) = std::env::var_os(SKIP_CHILD) {
+            assert!(crate::shared::data_dir::overridden(), "not isolated");
+            assert_eq!(
+                crate::shared::data_dir::app(),
+                Some(std::path::PathBuf::from(dir)),
+                "the skip test is not using the parent's temporary folder"
+            );
+            let offered = Status::Available(release("99.0.0"));
+            cx.update(|cx| {
+                start(None, cx);
+                set_status(offered.clone(), cx);
+                skip(cx);
+            });
+            cx.run_until_parked();
+            cx.update(|cx| assert_eq!(status(cx), &offered));
+            return;
+        }
+        let dir = temp_dir("disabled-skip");
+        let cache = dir.join("app-update.json");
+        let before = b"{\"checkedAt\":1,\"latest\":null,\"skipped\":null}\n";
+        std::fs::write(&cache, before).unwrap();
+        let name = format!(
+            "{}::skip_does_nothing_with_an_update_offered",
+            module_path!().split_once("::").unwrap().1
+        );
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name.as_str(), "--exact", "--nocapture"])
+            .env("GENTLE_SHELL_GPUI_DATA_DIR", &dir)
+            .env(SKIP_CHILD, &dir)
+            .output()
+            .unwrap();
+        let after = std::fs::read(&cache);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            after.unwrap().as_slice(),
+            before,
+            "skip changed the temporary app-update.json"
+        );
+        let stdout = String::from_utf8_lossy(&run.stdout);
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            run.status.success() && stdout.contains("1 passed"),
+            "the isolated skip test did not pass:\n{stdout}\n{stderr}"
+        );
     }
 }

@@ -18,7 +18,18 @@ use crate::shared::backdrop::{self, Backdrop};
 use crate::shared::ui;
 
 /// The theme used when nothing else is chosen (and the fallback for unknown names).
-pub const DEFAULT_THEME: &str = "Gentleman-Cute";
+pub const DEFAULT_THEME: &str = "Cyber Nexus Dark";
+
+/// 0xenz0-dev Shell: the label shown for upstream's own themes. `name` stays
+/// the identifier that settings and Pi's `settings.json` store.
+pub fn display_name(name: &str) -> &str {
+    match name {
+        "Gentle" => "0xenzo",
+        "Gentleman-Cute" => "0xenzo-Cute",
+        "Gentleman-Sexy" => "0xenzo-Sexy",
+        other => other,
+    }
+}
 
 /// Gentle Shell's themes, embedded so the app looks right before (or
 /// without) finding the installed `gentle-pi`; the installed files win.
@@ -30,6 +41,8 @@ const EMBEDDED: &[&str] = &[
     include_str!("../../themes/Studio-Light.json"),
     include_str!("../../themes/Clay.json"),
     include_str!("../../themes/Clay-Light.json"),
+    // 0xenz0-dev Shell's own theme, the default (DEFAULT_THEME).
+    include_str!("../../themes/Cyber-Nexus-Dark.json"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -622,7 +635,7 @@ fn same_name(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
 }
 
-/// Persisted choice, then Pi's `settings.json` `theme`, then Gentleman-Cute;
+/// Persisted choice, then Pi's `settings.json` `theme`, then [`DEFAULT_THEME`];
 /// a name the catalog doesn't have falls through to the next.
 pub fn pick_default(catalog: &[Theme], persisted: Option<&str>, pi: Option<&str>) -> usize {
     [persisted, pi, Some(DEFAULT_THEME)]
@@ -900,9 +913,6 @@ impl TermColors {
 struct Resolved {
     palette: ui::Palette,
     term: TermColors,
-    /// The theme's `solid` flag, for effects that follow the theme (the
-    /// start banner tints itself in solid themes).
-    solid: bool,
     /// Nothing shows through the window ([`gentle_core::glass::opaque`]):
     /// [`window_background`].
     opaque: bool,
@@ -913,7 +923,6 @@ impl Resolved {
         Self {
             palette: ui::Palette::new(theme, glass),
             term: TermColors::new(theme),
-            solid: theme.solid,
             opaque: gentle_core::glass::opaque(
                 theme.solid || theme.oled,
                 glass.transparency.clamp(0., 1.),
@@ -958,12 +967,12 @@ impl Glass {
     };
 }
 
-/// The resolved active theme; Gentleman-Cute until [`init`] runs.
+/// The resolved active theme; [`DEFAULT_THEME`] until [`init`] runs.
 static ACTIVE: LazyLock<RwLock<Resolved>> = LazyLock::new(|| {
     let cute = embedded_gentle()
         .into_iter()
         .find(|t| t.name == DEFAULT_THEME)
-        .expect("Gentleman-Cute is embedded");
+        .expect("the default theme is embedded");
     RwLock::new(Resolved::new(&cute, Glass::DEFAULT))
 });
 
@@ -977,13 +986,6 @@ pub fn palette<R>(read: impl FnOnce(&ui::Palette) -> R) -> R {
 pub fn term<R>(read: impl FnOnce(&TermColors) -> R) -> R {
     let active = ACTIVE.read().unwrap_or_else(|e| e.into_inner());
     read(&active.term)
-}
-
-/// Whether the active theme renders solid, non-glass surfaces (`"solid":
-/// true` in its file).
-pub fn solid() -> bool {
-    let active = ACTIVE.read().unwrap_or_else(|e| e.into_inner());
-    active.solid
 }
 
 /// The system backdrop the app's windows ask for: Windows' acrylic blur
@@ -1444,6 +1446,18 @@ pub fn apply_fonts(fonts: Fonts, cx: &mut App) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn upstream_themes_show_under_the_fork_name_and_keep_their_identifier() {
+        assert_eq!(display_name("Gentleman-Cute"), "0xenzo-Cute");
+        assert_eq!(display_name("Gentle"), "0xenzo");
+        assert_eq!(display_name(DEFAULT_THEME), DEFAULT_THEME);
+        assert!(
+            EMBEDDED
+                .iter()
+                .any(|t| t.contains("\"name\": \"Gentleman-Cute\""))
+        );
+    }
+
     fn scratch(name: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1641,7 +1655,7 @@ mod tests {
             at("Nord")
         );
         assert_eq!(pick_default(&catalog, None, Some("dracula")), at("Dracula"));
-        assert_eq!(pick_default(&catalog, None, None), at("Gentleman-Cute"));
+        assert_eq!(pick_default(&catalog, None, None), at(DEFAULT_THEME));
     }
 
     #[test]
@@ -1654,7 +1668,7 @@ mod tests {
         );
         assert_eq!(
             pick_default(&catalog, Some("Gone"), Some("dark")),
-            at("Gentleman-Cute")
+            at(DEFAULT_THEME)
         );
     }
 

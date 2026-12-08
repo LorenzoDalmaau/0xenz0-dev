@@ -13,6 +13,7 @@ Gentle Shell GPUI is a desktop app in Rust ([GPUI](https://www.gpui.rs) + gpui-k
 | Build, test without touching your real app, open a PR or publish a release | [`development.md`](development.md) |
 | Review a pull request, add a dependency, or change CI | [`security.md`](security.md) |
 | Know why something was decided | [`adr/`](adr/) |
+| Know what this fork (0xenz0-dev Shell) isolates, shares, and how to roll back safely | [`fork-identity.md`](fork-identity.md) |
 | Install the app | [`install.md`](install.md) |
 | Know everything the app does, screen by screen | [`features.md`](features.md) |
 

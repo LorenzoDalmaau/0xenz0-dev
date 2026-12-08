@@ -610,6 +610,11 @@ impl Workspace {
             // An install is running: the screen stays until it ends.
             Some((Overlay::Onboarding(view), _)) if view.read(cx).busy() => {}
             Some((Overlay::Welcome(view), _)) if view.read(cx).busy(cx) => {}
+            // 0xenz0-dev Shell: skipping the entrance ends it like it would.
+            Some((Overlay::Splash(_), _)) => {
+                self.close_overlay(window, cx);
+                self.ask_for_workspace(window, cx);
+            }
             Some(_) => self.close_overlay(window, cx),
             None => {
                 if let Some(session) = self.agents_overlay_session(cx) {

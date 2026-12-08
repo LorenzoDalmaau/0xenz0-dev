@@ -2,7 +2,7 @@
 //! the terminal intro, then the install sequence ([`OnboardingView`] in
 //! sequence mode) plays below it, step by step, until everything required
 //! is ready. It opens by itself only on a first run; ⌘K → "Welcome screen"
-//! shows it any time.
+//! shows it any time. Later cold starts replay its entrance ([`SplashView`]).
 
 use std::time::Duration;
 
@@ -13,7 +13,10 @@ use crate::features::setup;
 use crate::shared::banner::{self, BannerConfig};
 
 mod finale;
+mod splash;
 mod view;
+
+pub use splash::{SplashDone, SplashView};
 
 /// How long the banner takes to write itself in.
 const INTRO: Duration = Duration::from_millis(1500);
