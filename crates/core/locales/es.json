@@ -409,6 +409,7 @@
   "settings.reading": "Leyendo tu configuración de 0xenzo Shell…",
   "settings.remote.this_machine": "Esta máquina",
   "settings.remote.unavailable": "El acceso remoto no está disponible en esta ventana.",
+  "settings.remote.disabled_by_fork": "El acceso remoto y las notificaciones web están desactivados en esta versión.",
   "settings.remote.share": "Compartir esta máquina",
   "settings.remote.host": "Host",
   "settings.remote.field.listen": "Escuchar en",

@@ -164,60 +164,51 @@ pub struct Remote {
 
 impl Global for Remote {}
 
-/// The `gentle-shell-server` this app runs for this machine's agents: the
-/// one beside its own program (the installers put it there), else one on
-/// the PATH. With it, what its environment needs: an isolated app
-/// (`GENTLE_SHELL_GPUI_DATA_DIR`) gets a server of its own, in its folder.
-/// Without it, an installed app downloads it beside itself from its own
-/// release, once per run (`app_update::repair_server`): an update by
-/// 0.1.31's updater brought only the app. Else how to get it: a
-/// development build (the app's folder is Cargo's, which keeps its
-/// `.cargo-lock` there) builds it. Blocking: it runs on the thread that
-/// reaches this machine.
+/// Run the binary delivered next to Desktop, with state under this app's data directory.
 pub(crate) fn this_machine_server() -> anyhow::Result<(PathBuf, Vec<(String, std::ffi::OsString)>)>
 {
-    let name = if cfg!(windows) {
-        "gentle-shell-server.exe"
-    } else {
-        "gentle-shell-server"
-    };
-    let folder = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
-    let beside = folder
-        .as_deref()
-        .map(|dir| dir.join(name))
-        .filter(|program| program.is_file());
-    let program = match beside.or_else(|| pi_rpc::find_program("gentle-shell-server")) {
-        Some(program) => program,
-        None if folder
-            .as_deref()
-            .is_some_and(|dir| dir.join(".cargo-lock").is_file()) =>
-        {
-            anyhow::bail!(gentle_core::remote_machines::server_missing(true))
+    let exe = std::env::current_exe()?;
+    let data = data_dir::app().ok_or_else(|| anyhow::anyhow!("No app data directory"))?;
+    match companion(&exe, &data) {
+        Err(_) if crate::features::app_update::ENABLED => {
+            crate::features::app_update::repair_server().map_err(anyhow::Error::msg)?;
+            companion(&exe, &data)
         }
-        None => crate::features::app_update::repair_server().map_err(anyhow::Error::msg)?,
-    };
-    let mut env = Vec::new();
-    if data_dir::overridden()
-        && let Some(dir) = data_dir::app()
-    {
-        env.push((
-            "GENTLE_SHELL_SERVER_DIR".to_string(),
-            dir.join("server").into_os_string(),
-        ));
+        resolved => resolved,
     }
-    Ok((program, env))
 }
 
-/// Read the saved setting and reach this machine's server, which hosts.
-pub fn init(cx: &mut App) {
-    load(
-        themes::store_path(),
-        data_dir::app().map(|dir| dir.join("remote")),
-        true,
-        cx,
+fn companion(
+    exe: &std::path::Path,
+    data: &std::path::Path,
+) -> anyhow::Result<(PathBuf, Vec<(String, std::ffi::OsString)>)> {
+    let program = exe.with_file_name(format!(
+        "gentle-shell-server{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    anyhow::ensure!(
+        program.is_file(),
+        "Missing companion beside Desktop. Build it with `cargo build -p gentle-shell-server` using the same profile as the app"
     );
+    Ok((
+        program,
+        vec![
+            (
+                "GENTLE_SHELL_SERVER_DIR".into(),
+                data.join("server").into_os_string(),
+            ),
+            ("OXENZ0_LOCAL_SERVER_ONLY".into(), "1".into()),
+        ],
+    ))
+}
+
+/// Start the local session server without loading or rewriting remote settings.
+pub fn init(cx: &mut App) {
+    load(None, None, true, cx);
+}
+
+pub(crate) fn access_available(cx: &App) -> bool {
+    get(cx).is_some_and(|remote| remote.store.is_some())
 }
 
 /// [`init`] with the settings file and this computer's identity folder
@@ -463,6 +454,9 @@ pub(crate) fn this_machine_connected(connection: &pi_rpc::remote::Connection, cx
     let Some(remote) = get(cx) else {
         return;
     };
+    if !access_available(cx) {
+        return;
+    }
     let _ = connection.send(&wire::host(Some(&remote.host_setting())));
     let _ = connection.send(&serde_json::json!({"type": "devices"}));
     let _ = connection.send(&wire::notify());
@@ -599,4 +593,48 @@ pub fn revoke(key: &str, cx: &mut App) {
         cx.global_mut::<Remote>().devices_error = Some(error);
     }
     cx.refresh_windows();
+}
+
+#[cfg(test)]
+mod fork_tests {
+    use super::companion;
+
+    #[test]
+    fn fork_sidecar_requires_adjacent_binary_and_uses_its_own_state() {
+        let root = std::env::temp_dir().join(format!(
+            "oxenz0-companion-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let exe = root.join("0xenz0-dev-shell.exe");
+        let data = root.join("fork-data");
+        let missing = companion(&exe, &data).unwrap_err();
+        let path = root.join(format!(
+            "gentle-shell-server{}",
+            std::env::consts::EXE_SUFFIX
+        ));
+        std::fs::write(&path, []).unwrap();
+        let (program, env) = companion(&exe, &data).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(
+            missing
+                .to_string()
+                .contains("cargo build -p gentle-shell-server")
+        );
+        assert_eq!(program, path);
+        assert_eq!(
+            env,
+            vec![
+                (
+                    "GENTLE_SHELL_SERVER_DIR".into(),
+                    data.join("server").into_os_string()
+                ),
+                ("OXENZ0_LOCAL_SERVER_ONLY".into(), "1".into()),
+            ]
+        );
+    }
 }

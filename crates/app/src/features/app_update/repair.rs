@@ -26,6 +26,9 @@ const NOT_PLACED: &str = "Couldn't put the server beside the app";
 /// run, the first time none is found; why not otherwise, as a tab says it.
 /// Blocking: call it off the UI thread.
 pub fn repair_server() -> Result<PathBuf, String> {
+    if !super::ENABLED {
+        return Err(server_missing(false));
+    }
     static REPAIRED: OnceLock<Result<PathBuf, String>> = OnceLock::new();
     REPAIRED
         .get_or_init(|| {
@@ -141,6 +144,11 @@ mod tests {
     use super::super::release::hex;
     use super::super::test_support::temp_dir;
     use super::*;
+
+    #[test]
+    fn disabled_updater_does_not_attempt_server_repair() {
+        assert_eq!(super::repair_server().unwrap_err(), server_missing(false));
+    }
 
     const VERSION: &str = "1.2.3";
     const ASSET: &str = "gentle-shell-gpui-1.2.3-linux-x86_64.tar.gz";

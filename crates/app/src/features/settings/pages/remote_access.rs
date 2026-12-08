@@ -10,6 +10,9 @@ use super::super::SettingsView;
 use crate::shared::{language, ui};
 
 pub(super) fn render(view: &SettingsView, cx: &mut Context<SettingsView>) -> Div {
+    if !crate::features::remote::access_available(cx) {
+        return v_flex().child(language::text(cx, "settings.remote.disabled_by_fork"));
+    }
     v_flex()
         .gap_3()
         .child(view.remote_machines_section(cx))

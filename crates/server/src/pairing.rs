@@ -42,12 +42,13 @@ pub struct Pairing {
 impl Pairing {
     /// The saved setting in `state` (off when there is none); not
     /// listening yet ([`Self::apply`]).
-    pub fn load(state: &Path) -> Self {
+    pub fn load(state: &Path, local_only: bool) -> Self {
         let file = state.join("host.json");
         let setting = std::fs::read_to_string(&file)
             .ok()
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
             .and_then(|value| HostSetting::parse(&value).ok())
+            .filter(|_| !local_only)
             .unwrap_or(HostSetting {
                 enabled: false,
                 address: IpAddr::V4(Ipv4Addr::UNSPECIFIED),

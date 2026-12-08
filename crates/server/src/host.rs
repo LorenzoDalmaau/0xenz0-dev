@@ -157,10 +157,16 @@ const FILE_DEADLINE: Duration = Duration::from_secs(5);
 /// Serve at the endpoint in `paths`, and on the tailnet when `options` say
 /// so, until a client asks the server to stop.
 pub fn serve(paths: &Paths, options: &Options) -> Result<()> {
+    // Desktop's private companion is for local sessions, not a headless remote host.
+    let local_only = std::env::var_os("OXENZ0_LOCAL_SERVER_ONLY").is_some();
+    if local_only && options != &Options::default() {
+        anyhow::bail!("Remote access is disabled for this Desktop companion");
+    }
     paths.create()?;
     // With --tailnet it listens there or doesn't start; else as this
     // machine's programs last switched it.
     let mut switch = tailnet::Switch::load(&paths.dir);
+    switch.enabled &= !local_only;
     let tailnet = match options.tailnet {
         Some(port) => {
             let bound = listen_on_tailnet(port, options.allow_identified)?;
@@ -182,6 +188,7 @@ pub fn serve(paths: &Paths, options: &Options) -> Result<()> {
     // With --web it serves the phone while host; else as last switched.
     let web_file = paths.dir.join("web.json");
     let mut web_switch = tailnet::Switch::read(&web_file, web::DEFAULT_PORT);
+    web_switch.enabled &= !local_only;
     if let Some(port) = options.web {
         web_switch = tailnet::Switch {
             enabled: true,
@@ -199,16 +206,17 @@ pub fn serve(paths: &Paths, options: &Options) -> Result<()> {
     );
     let server = Arc::new(Server {
         paths: paths.clone(),
+        local_only,
         state: Mutex::default(),
         counter: AtomicU64::new(0),
-        pairing: Mutex::new(Pairing::load(&paths.dir)),
+        pairing: Mutex::new(Pairing::load(&paths.dir, local_only)),
         tailnet: Mutex::new(Tailnet {
             switch,
             allow_identified: options.allow_identified,
             listening: None,
             error: None,
         }),
-        role: Mutex::new(Role::load(&paths.dir)),
+        role: Mutex::new(Role::load(&paths.dir, local_only)),
         instance: saved::new_id(),
         hub: Mutex::default(),
         web: Mutex::new(Web {
@@ -301,7 +309,44 @@ fn listen_on_tailnet(port: u16, allow_identified: bool) -> Result<Bound> {
     Ok((tailscale, policy, listeners, reached))
 }
 
+#[cfg(test)]
+#[test]
+fn desktop_companion_accepts_local_sessions_but_not_remote_controls() {
+    assert!(allows_local_sessions(&DeviceMessage::List));
+    assert!(!allows_local_sessions(&DeviceMessage::Tailnet {
+        enabled: Some(true)
+    }));
+    assert!(!allows_local_sessions(&DeviceMessage::Web {
+        enabled: Some(true),
+        port: None
+    }));
+    assert!(!allows_local_sessions(&DeviceMessage::MakeHost {
+        machines: vec![]
+    }));
+    assert!(!allows_local_sessions(&DeviceMessage::Pair {
+        id: "test".into(),
+        reach: "localhost".into()
+    }));
+}
+
+fn allows_local_sessions(message: &DeviceMessage) -> bool {
+    matches!(
+        message,
+        DeviceMessage::List
+            | DeviceMessage::Attach { .. }
+            | DeviceMessage::Detach { .. }
+            | DeviceMessage::Request { .. }
+            | DeviceMessage::Answer { .. }
+            | DeviceMessage::Desktop { .. }
+            | DeviceMessage::Open { .. }
+            | DeviceMessage::Restart { .. }
+            | DeviceMessage::Browse { .. }
+            | DeviceMessage::Close { .. }
+    )
+}
+
 struct Server {
+    local_only: bool,
     /// Where it listens, to wake the accept loop when it stops.
     paths: Paths,
     state: Mutex<State>,
@@ -1271,6 +1316,9 @@ impl Server {
     }
 
     fn act(self: &Arc<Self>, number: u64, message: DeviceMessage) -> Result<Option<Value>, String> {
+        if self.local_only && !allows_local_sessions(&message) {
+            return Err("Remote access is disabled for this Desktop companion".into());
+        }
         // How an agent starts is for this machine's own programs to choose.
         let via = || {
             let mut state = self.state.lock().unwrap();

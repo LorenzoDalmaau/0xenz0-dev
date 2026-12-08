@@ -79,6 +79,33 @@ fn a_local_server_starts_answers_and_stops() {
     assert!(state.output("status").starts_with("not running"));
 }
 
+#[test]
+fn desktop_companion_uses_local_stdio_without_loading_saved_remote_state() {
+    let state = State::new("desktop-companion");
+    std::fs::create_dir(&state.0).unwrap();
+    let host = state.0.join("host.json");
+    let saved = r#"{"enabled":true,"address":"127.0.0.1","port":47470}"#;
+    std::fs::write(&host, saved).unwrap();
+    let bridge = state
+        .command("stdio")
+        .env("OXENZ0_LOCAL_SERVER_ONLY", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let client = Connection::plain(Stream::Child(bridge), "desktop-test".into()).unwrap();
+    let hello = plain::greet(&client, Duration::from_secs(10)).unwrap();
+    assert_eq!(hello.unwrap()["server"], env!("CARGO_PKG_VERSION"));
+    client.send(&json!({"type": "list"})).unwrap();
+    let listed = plain::first_message(&client, Duration::from_secs(10)).unwrap();
+    assert_eq!(listed["sessions"], json!([]));
+    assert_eq!(std::fs::read_to_string(&host).unwrap(), saved);
+    assert!(!state.0.join("host").exists());
+    assert!(!state.0.join("web-prefix").exists());
+    drop(client);
+    assert_eq!(state.output("stop").trim(), "stopped");
+}
+
 /// Windows: another account can reach the loopback port, but without the
 /// token in the account's `server.port` it is never served.
 #[cfg(windows)]

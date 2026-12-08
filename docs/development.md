@@ -151,9 +151,11 @@ On Linux the settings are in `~/.local/share/0xenz0-dev-shell/`; on Windows (Pow
 
 What stays shared: agent tabs run your real Gentle Shell, so sessions, memories and sign-ins are the real ones, and an agent edits the folder you open (hence the empty `mktemp -d` folder above). The toolchain the app installs (Maestro, Java, music, the diagram renderer) isn't in the new folder; link it if a test needs it: `ln -s "$HOME/Library/Application Support/0xenz0-dev-shell/toolchain" "$sandbox/toolchain"`.
 
-Local agent tabs run in this machine's `gentle-shell-server`, the one beside the app's program (`target/<profile>/gentle-shell-server`: build it too, `cargo build -p gentle-shell-gpui -p gentle-shell-server`), else one on the PATH; with neither, the tab says so and how to build it (an installed app on Windows or Linux first downloads the server from its own release, see [How the updater consumes them](#how-the-updater-consumes-them)), and its Try again asks the server again (agents never run inside the app). An isolated app gets a server of its own, with its state in `<data dir>/server`, so it never meets your installed app's server or its agents. That server outlives the app: stop it with `GENTLE_SHELL_SERVER_DIR="$sandbox/server" ./target/release/gentle-shell-server stop` before deleting the folder.
+Local agent tabs run in the `gentle-shell-server` binary beside the Desktop executable. On Windows, build both with `cargo build --locked -p gentle-shell-gpui -p gentle-shell-server`. Desktop does not use a server on PATH or download a missing one. Its companion listens only on the local endpoint with state in `<app data dir>/server`; the same rule applies when `GENTLE_SHELL_GPUI_DATA_DIR` points to a test folder. Stop the companion with `GENTLE_SHELL_SERVER_DIR="$sandbox/server" ./target/release/gentle-shell-server stop` before deleting the sandbox.
 
 ### The headless server (`gentle-shell-server`)
+
+The following documents upstream's standalone server. The Desktop fork starts its own local-only companion and does not offer Remote Access, phone access or Web Push. Do not use these remote setup commands when testing the fork.
 
 `crates/server` builds `target/<profile>/gentle-shell-server`. Its state (socket, log) goes to `$GENTLE_SHELL_SERVER_DIR` when set, so a test server never meets your real one:
 

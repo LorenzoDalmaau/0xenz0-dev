@@ -409,6 +409,7 @@
   "settings.reading": "Reading your 0xenzo Shell configuration…",
   "settings.remote.this_machine": "This machine",
   "settings.remote.unavailable": "Remote access isn't available in this window.",
+  "settings.remote.disabled_by_fork": "Remote access and Web Push are disabled in this build.",
   "settings.remote.share": "Share this machine",
   "settings.remote.host": "Host",
   "settings.remote.field.listen": "Listen on",
