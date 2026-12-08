@@ -151,11 +151,11 @@ On Linux the settings are in `~/.local/share/0xenz0-dev-shell/`; on Windows (Pow
 
 What stays shared: agent tabs run your real Gentle Shell, so sessions, memories and sign-ins are the real ones, and an agent edits the folder you open (hence the empty `mktemp -d` folder above). The toolchain the app installs (Maestro, Java, music, the diagram renderer) isn't in the new folder; link it if a test needs it: `ln -s "$HOME/Library/Application Support/0xenz0-dev-shell/toolchain" "$sandbox/toolchain"`.
 
-Local agent tabs run in the `gentle-shell-server` binary beside the Desktop executable. On Windows, build both with `cargo build --locked -p gentle-shell-gpui -p gentle-shell-server`. Desktop does not use a server on PATH or download a missing one. Its companion listens only on the local endpoint with state in `<app data dir>/server`; the same rule applies when `GENTLE_SHELL_GPUI_DATA_DIR` points to a test folder. Desktop refuses an existing server at that endpoint if it does not identify itself as local-only, without stopping it. Stop the companion with `GENTLE_SHELL_SERVER_DIR="$sandbox/server" ./target/release/gentle-shell-server stop` before deleting the sandbox.
+Local agent tabs run in the `gentle-shell-server` binary beside the Desktop executable. On Windows, build both with `cargo build --locked -p gentle-shell-gpui -p gentle-shell-server`. Desktop does not use a server on PATH or download a missing one. The companion keeps its state in `<app data dir>/server`, including when the app data directory is overridden for testing. Remote listeners are off with fresh state. The server honors previously enabled settings; check Remote Access and Phone Access before reusing a data directory for a local-only test. Stop the companion with `GENTLE_SHELL_SERVER_DIR="$sandbox/server" ./target/release/gentle-shell-server stop` before deleting the sandbox.
 
 ### The headless server (`gentle-shell-server`)
 
-The following documents upstream's standalone server. The Desktop fork starts its own local-only companion and does not offer Remote Access, phone access or Web Push. Do not use these remote setup commands when testing the fork.
+Desktop exposes the upstream Remote Access controls. Use isolated app data when testing, and do not forward ports or publish listeners to the internet. Prefer a private tailnet where needed; changing a device's enrollment, access settings, or push subscription is not evidence that every already-open connection has been terminated.
 
 `crates/server` builds `target/<profile>/gentle-shell-server`. Its state (socket, log) goes to `$GENTLE_SHELL_SERVER_DIR` when set, so a test server never meets your real one:
 

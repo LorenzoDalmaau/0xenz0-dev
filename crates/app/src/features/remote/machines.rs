@@ -1320,7 +1320,7 @@ pub(super) fn failure(error: &anyhow::Error, target: &Saved, pairing: bool) -> S
 /// reach its server when it is an SSH or tailnet address. Why not, when it
 /// is neither.
 pub fn add(text: &str, device: &str, cx: &mut App) {
-    if !super::access_available(cx) {
+    if !cx.has_global::<Remote>() {
         return;
     }
     match NewMachine::parse(text) {

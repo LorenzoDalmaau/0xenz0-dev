@@ -20,14 +20,8 @@ pub struct Role {
 impl Role {
     /// The role saved in `state`; not the host when there is none, or it
     /// can't be read (the log says why).
-    pub fn load(state: &Path, local_only: bool) -> Self {
+    pub fn load(state: &Path) -> Self {
         let file = state.join("machines.json");
-        if local_only {
-            return Self {
-                file,
-                list: MachineList::default(),
-            };
-        }
         let list = match std::fs::read_to_string(&file) {
             Ok(text) => serde_json::from_str::<Value>(&text)
                 .ok()

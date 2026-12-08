@@ -192,26 +192,21 @@ fn companion(
     );
     Ok((
         program,
-        vec![
-            (
-                "GENTLE_SHELL_SERVER_DIR".into(),
-                data.join("server").into_os_string(),
-            ),
-            (
-                pi_rpc::remote::local::DESKTOP_LOCAL_ONLY_ENV.into(),
-                "1".into(),
-            ),
-        ],
+        vec![(
+            "GENTLE_SHELL_SERVER_DIR".into(),
+            data.join("server").into_os_string(),
+        )],
     ))
 }
 
-/// Start the local session server without loading or rewriting remote settings.
+/// Read the saved setting and reach this machine's server, which hosts.
 pub fn init(cx: &mut App) {
-    load(None, None, true, cx);
-}
-
-pub(crate) fn access_available(cx: &App) -> bool {
-    get(cx).is_some_and(|remote| remote.store.is_some())
+    load(
+        themes::store_path(),
+        data_dir::app().map(|dir| dir.join("remote")),
+        true,
+        cx,
+    );
 }
 
 /// [`init`] with the settings file and this computer's identity folder
@@ -457,9 +452,6 @@ pub(crate) fn this_machine_connected(connection: &pi_rpc::remote::Connection, cx
     let Some(remote) = get(cx) else {
         return;
     };
-    if !access_available(cx) {
-        return;
-    }
     let _ = connection.send(&wire::host(Some(&remote.host_setting())));
     let _ = connection.send(&serde_json::json!({"type": "devices"}));
     let _ = connection.send(&wire::notify());
@@ -631,13 +623,10 @@ mod fork_tests {
         assert_eq!(program, path);
         assert_eq!(
             env,
-            vec![
-                (
-                    "GENTLE_SHELL_SERVER_DIR".into(),
-                    data.join("server").into_os_string()
-                ),
-                ("OXENZ0_LOCAL_SERVER_ONLY".into(), "1".into()),
-            ]
+            vec![(
+                "GENTLE_SHELL_SERVER_DIR".into(),
+                data.join("server").into_os_string()
+            )]
         );
     }
 }
