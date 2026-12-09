@@ -139,12 +139,16 @@ test("missing arguments exit 2", () => {
   assert.equal(spawnSync(process.execPath, [SCRIPT], { encoding: "utf8" }).status, 2);
 });
 
-// The real graph: `cargo metadata` only reads Cargo.lock and the local registry (--locked --offline); it builds nothing.
+// The real graph: `cargo metadata --locked` reads Cargo.lock and the crates' manifests; it builds nothing. It tries the local
+// registry first (--offline). A fresh machine, such as a hosted runner, has no registry cache, so it then retries with the
+// network, still --locked. The assertions below are the same either way.
 const cargo = spawnSync("cargo", ["--version"], { encoding: "utf8" });
 test("the real Windows dependency graph passes today", { skip: cargo.status !== 0 && "cargo is not available" }, () => {
   const dir = mkdtempSync(join(tmpdir(), "dep-licenses-real-"));
   dirs.push(dir);
-  const meta = spawnSync("cargo", ["metadata", "--locked", "--offline", "--format-version", "1", "--filter-platform", "x86_64-pc-windows-msvc"], { cwd: REPO, encoding: "utf8", maxBuffer: 1 << 28 });
+  const metadata = (extra) => spawnSync("cargo", ["metadata", "--locked", ...extra, "--format-version", "1", "--filter-platform", "x86_64-pc-windows-msvc"], { cwd: REPO, encoding: "utf8", maxBuffer: 1 << 28 });
+  let meta = metadata(["--offline"]);
+  if (meta.status !== 0) meta = metadata([]);
   assert.equal(meta.status, 0, meta.stderr);
   writeFileSync(join(dir, "meta.json"), meta.stdout);
   const out = spawnSync(process.execPath, [SCRIPT, join(dir, "meta.json"), join(dir, "out.txt")], { encoding: "utf8" });
