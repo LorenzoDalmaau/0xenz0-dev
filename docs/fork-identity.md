@@ -18,7 +18,8 @@ The package is still `gentle-shell-gpui` (`cargo run -p gentle-shell-gpui`, `car
 | --- | --- | --- |
 | Data folder (`shared/data_dir.rs`): workspaces, app settings (`settings.json`: theme choice, transparency, fonts), keymap, single-instance record (`instance.json`), app themes, generative UI files, toolchain and agent shims (`toolchain/bin`), diagnostics, crash log | `<data dir>/0xenz0-dev-shell` | `<data dir>/gentle-shell-gpui` |
 | Cache folder (`features/alerts/sound.rs`, bundled sounds) | `<cache dir>/0xenz0-dev-shell` | `<cache dir>/gentle-shell-gpui` |
-| Updater cache (`app-update.json`) | Not written: the updater is off | Upstream's own |
+| Local session server | `<data dir>/0xenz0-dev-shell/server`, or `server/` inside the app's data override | Standalone server state (on Windows, `%LOCALAPPDATA%/gentle-shell-server`) |
+| Updater cache (`app-update.json`) | Not written: the updater and automatic companion downloads are off | Upstream's own |
 
 `<data dir>` is `%APPDATA%` on Windows, `~/Library/Application Support` on macOS and `$XDG_DATA_HOME` or `~/.local/share` on Linux; `<cache dir>` is `%LOCALAPPDATA%`, `~/Library/Caches` and `$XDG_CACHE_HOME` or `~/.cache`.
 

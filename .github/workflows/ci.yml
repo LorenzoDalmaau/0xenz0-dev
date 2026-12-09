@@ -56,8 +56,8 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --locked
 
-      - name: Build application
-        run: cargo build --locked -p gentle-shell-gpui
+      - name: Build application and server
+        run: cargo build --locked -p gentle-shell-gpui -p gentle-shell-server
 
   locales:
     name: Localization Quality Gates
@@ -72,6 +72,9 @@ jobs:
 
       - name: Validate translations
         run: node scripts/check-locales.mjs
+
+      - name: Run phone client unit tests (no server)
+        run: node --test crates/server/web/tests/app.test.mjs crates/server/web/tests/rich.test.mjs
 
   identity:
     name: Identity Quality Gates

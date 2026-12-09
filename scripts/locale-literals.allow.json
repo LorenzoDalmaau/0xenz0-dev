@@ -88,10 +88,6 @@
     },
     {
       "file": "crates/app/src/features/explorer/mod.rs",
-      "literal": "Open 0xenzo Shell in this folder"
-    },
-    {
-      "file": "crates/app/src/features/explorer/mod.rs",
       "literal": "enter"
     },
     {
