@@ -18,10 +18,35 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 }
 $ErrorActionPreference = 'Stop'
 
-function Get-IsccVersion([string]$path) {
-  $raw = (Get-Item -LiteralPath $path).VersionInfo.ProductVersion
-  if (-not $raw -or $raw -notmatch '^\d+(\.\d+){1,3}') { throw "cannot read the version of $path (got '$raw')" }
-  [version]$Matches[0]
+# ISCC.exe carries no usable file version (a hosted image reports 0.0.0.0), so the version comes from three sources and
+# the LOWEST readable one is used, so a stale value can only make this stricter: the compiler's own banner (run with no
+# arguments it prints "Compiler engine version: Inno Setup X.Y.Z"), the file version of the engine DLL next to it, and
+# the Inno Setup uninstall entry. 0.0.0.0 counts as unreadable. When none is readable this throws and prints what it saw.
+function Get-IsccVersion([string]$path, [string[]]$registryKeys = @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1')) {
+  $versions = [System.Collections.Generic.List[version]]::new()
+  $seen = [System.Collections.Generic.List[string]]::new()
+  $add = {
+    param($source, $text)
+    $seen.Add("${source}: '$text'")
+    if ("$text" -match '^\d+\.\d+(\.\d+){0,2}') {
+      $v = [version]$Matches[0]
+      if ($v -gt [version]'0.0.0.0') { $versions.Add($v) }
+    }
+  }
+  try {
+    $banner = (& $path 2>&1 | Out-String)
+    $m = [regex]::Match($banner, 'Compiler engine version:\s*Inno Setup\s+(\d+\.\d+(\.\d+)*)')
+    $head = (($banner -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 4) -join ' | ')
+    & $add 'banner' $(if ($m.Success) { $m.Groups[1].Value } else { $head })
+  } catch { $seen.Add("banner failed: $($_.Exception.Message)") }
+  $dll = Join-Path (Split-Path -Parent $path) 'ISCmplr.dll'
+  if (Test-Path -LiteralPath $dll) { & $add 'ISCmplr.dll' (Get-Item -LiteralPath $dll).VersionInfo.FileVersion }
+  foreach ($key in $registryKeys) {
+    if (Test-Path -LiteralPath $key) { & $add "registry $($key.Substring(0, 4))" (Get-ItemProperty -LiteralPath $key).DisplayVersion }
+  }
+  if ($versions.Count -eq 0) { throw "cannot read the version of $path; saw: $($seen -join '; ')" }
+  Write-Host "ISCC version sources: $($seen -join '; ')"
+  ($versions | Sort-Object | Select-Object -First 1)
 }
 
 $min = [version]$MinVersion
