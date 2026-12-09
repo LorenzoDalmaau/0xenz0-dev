@@ -63,6 +63,26 @@ Also enforced in the workflows:
 
 These checks run code from the PR itself, so a PR that edits `.github/` can also weaken them. That is why `.github/` has Code Owners and why a reviewer reads workflow changes before approving the run.
 
+## Known dependency advisories
+
+This fork targets Windows x64 only. An advisory is recorded here when a scanner reports it and it has been checked against the Windows build. Nothing here is a reason to bump dependencies in bulk: upstream's lockfile is taken as it is, and a fix belongs to a later upstream sync.
+
+### `glib` 0.18.5, Dependabot alert #1 (GHSA-wrw7-89jp-8q8g): not in the Windows build
+
+- **Advisory:** unsoundness in the `Iterator` and `DoubleEndedIterator` implementations of `glib::VariantStrIter` (medium). Vulnerable range `>= 0.15.0, < 0.20.0`; patched in 0.20.0.
+- **Why it is in the lockfile:** `crates/app/Cargo.toml` declares `gtk = "0.18"` and `webkit2gtk` only under `[target.'cfg(target_os = "linux")'.dependencies]`, and `gtk` 0.18 keeps `glib` 0.18 (the comment above the GStreamer entries says so). The crate only enters through the Linux GTK stack that upstream ships for its Linux build.
+- **Evidence it does not reach the Windows binary** (at the commit that integrated upstream `70704573`, run from the repository root):
+
+  ```text
+  cargo tree --locked --target x86_64-pc-windows-msvc -i glib@0.18.5
+  warning: nothing to print.
+
+  cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc   # no package named glib
+  ```
+
+  The Windows installer workflow also writes `dependency-licenses.txt` from the same `cargo metadata` call, so the artifact's package list can be checked for `glib`.
+- **Status:** left open and not dismissed. It stays until upstream moves to a patched GTK stack. Re-run the commands above after every upstream sync; if `glib` ever appears in the Windows graph, treat it as blocking.
+
 ## Reviewing a pull request
 
 1. **Before approving the workflow run** of a first-time or outside contributor, skim the diff: anything under `.github/`, a `build.rs`, a new dependency or a script runs on CI as soon as you approve.
