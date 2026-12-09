@@ -79,6 +79,8 @@ Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ServerExe}"; DestDir: "{app}"; Flags: ignoreversion
 ; `gsd`: open 0xenz0-dev from any terminal folder (see crates/app/src/platform/gsd.rs).
 Source: "gsd.cmd"; DestDir: "{app}\bin"; Flags: ignoreversion
+; Attribution and license notices for the code and bundled components (see the file).
+Source: "NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\0xenz0-dev"; Filename: "{app}\0xenz0-dev-shell.exe"

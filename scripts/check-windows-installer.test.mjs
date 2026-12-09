@@ -14,6 +14,9 @@ const REPO = join(HERE, "..");
 const SCRIPT = join(HERE, "check-windows-installer.mjs");
 const ISS = "packaging/windows/installer.iss";
 const GSD = "packaging/windows/gsd.cmd";
+const NOTICE = "packaging/windows/NOTICE.txt";
+const WF = ".github/workflows/windows-installer.yml";
+const ENSURE = "packaging/windows/tests/ensure-inno-setup.ps1";
 const made = [];
 after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
@@ -24,7 +27,7 @@ const real = (path) => readFileSync(join(REPO, path), "utf8").replace(/\r\n/g, "
 function project(edit = (_path, text) => text) {
   const root = mkdtempSync(join(tmpdir(), "check-windows-installer-"));
   made.push(root);
-  for (const path of [ISS, GSD]) {
+  for (const path of [ISS, GSD, NOTICE, WF, ENSURE]) {
     const text = edit(path, real(path));
     if (text === null) continue;
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -56,7 +59,7 @@ function fails(root, pattern) {
 test("the real installer files pass", () => {
   const { code, out, err } = run(REPO);
   assert.equal(code, 0, err);
-  assert.equal(out, "windows-installer: ok (W1-W12, text only)\n");
+  assert.equal(out, "windows-installer: ok (W1-W14, text only)\n");
   assert.equal(err, "");
 });
 
@@ -355,4 +358,68 @@ test("W7: the recovery copy and its two staging folders may be deleted on uninst
 test("W6: the product version stays the installer input, independent of the crate version", () => {
   const iss = real(ISS);
   assert.doesNotMatch(iss.split("\n").filter((l) => !l.startsWith(";")).join("\n"), /Cargo|CARGO_PKG|0\.\d+\.\d+/);
+});
+
+// W13: the workflow's safety properties; W14: NOTICE.txt and its installation.
+test("W13: the real workflow passes and a missing one fails", () => {
+  assert.equal(run(REPO).code, 0);
+  fails(project((p, t) => (p === WF ? null : t)), /W13 .*file missing/);
+});
+
+test("W13: pull_request_target, broader permissions, release/tag tooling and secrets fail", () => {
+  fails(mutate(WF, "on:\n  pull_request:", "on:\n  pull_request_target:\n    types: [opened]\n  pull_request:"), /W13 .*pull_request_target/);
+  fails(mutate(WF, "permissions:\n  contents: read", "permissions:\n  contents: write"), /W13 .*permissions/);
+  fails(mutate(WF, "permissions:\n  contents: read", "permissions: write-all"), /W13 .*permissions/);
+  fails(mutate(WF, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  id-token: write\n"), /W13 .*permissions/);
+  fails(mutate(WF, "    timeout-minutes: 45\n", "    timeout-minutes: 45\n    permissions:\n      contents: write\n"), /W13 .*permissions/);
+  fails(mutate(WF, "permissions:\n  contents: read\n\nconcurrency", "concurrency"), /W13 .*permissions/);
+  fails(mutate(WF, "run: node scripts/check-windows-installer.mjs", "run: gh release create v1.0.0"), /W13 .*release/);
+  fails(mutate(WF, "run: node scripts/check-windows-installer.mjs", "run: git tag v1.0.0"), /W13 .*release/);
+  fails(mutate(WF, "run: node scripts/check-windows-installer.mjs", "uses: softprops/action-gh-release@v2"), /W13 .*release/);
+  fails(mutate(WF, "run: node scripts/check-windows-installer.mjs", "run: echo ${{ secrets.TOKEN }}"), /W13 .*secrets/);
+});
+
+test("W13: every third-party action is pinned to a full commit SHA", () => {
+  fails(mutate(WF, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "actions/checkout@v4"), /W13 .*not pinned/);
+  fails(mutate(WF, "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", "actions/upload-artifact@main"), /W13 .*not pinned/);
+  fails(mutate(WF, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "actions/checkout@3d3c42e"), /W13 .*not pinned/);
+});
+
+test("W13: artifacts are uploaded only by the build-product job, which is manual and needs the QA job", () => {
+  fails(mutate(WF, "      - name: Check the installer script\n", "      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02\n        with:\n          name: x\n          path: x\n      - name: Check the installer script\n"), /W13 .*upload/);
+  fails(mutate(WF, "if: github.event_name == 'workflow_dispatch' && inputs.build_product\n", ""), /W13 .*build-product/);
+  fails(mutate(WF, "needs: installer-qa", "needs: []"), /W13 .*build-product/);
+  fails(mutate(WF, "retention-days: 14", "retention-days: 90"), /W13 .*retention/);
+});
+
+test("W13: triggers, timeouts, concurrency and the Windows runner are required", () => {
+  fails(mutate(WF, '      - "packaging/windows/**"\n', ""), /W13 .*paths/);
+  fails(mutate(WF, "  workflow_dispatch:\n", "  workflow_call:\n"), /W13 .*workflow_dispatch/);
+  fails(mutate(WF, "    timeout-minutes: 45\n", ""), /W13 .*timeout-minutes/);
+  fails(mutate(WF, "    timeout-minutes: 90\n", ""), /W13 .*timeout-minutes/);
+  fails(mutate(WF, "cancel-in-progress: true", "cancel-in-progress: false"), /W13 .*cancel-in-progress/);
+  fails(mutate(WF, "runs-on: windows-latest\n    timeout-minutes: 45", "runs-on: ubuntu-latest\n    timeout-minutes: 45"), /W13 .*windows-latest/);
+});
+
+test("W13: the Inno Setup download is pinned by SHA-256 and the minimum version is 6.4", () => {
+  fails(mutate(WF, 'INNO_SHA256: "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c"', 'INNO_SHA256: "abc"'), /W13 .*SHA-256/);
+  fails(mutate(WF, 'INNO_VERSION: "6.7.4"', 'INNO_VERSION: "6.3.3"'), /W13 .*Inno Setup/);
+  fails(mutate(WF, "-MinVersion 6.4.0", "-MinVersion 6.0.0"), /W13 .*6\.4/);
+  fails(mutate(WF, "run: node scripts/check-windows-installer.mjs", "run: choco install innosetup"), /W13 .*package manager/);
+  fails(mutate(ENSURE, "if ($actual -ne $Sha256) {", "if ($false) {"), /W13 .*fail closed/);
+});
+
+test("W14: NOTICE.txt is installed and says what it must, and claims nothing for the maintainer", () => {
+  assert.equal(run(REPO).code, 0);
+  fails(mutate(ISS, 'Source: "NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion\n', ""), /W14 .*installed/);
+  fails(project((p, t) => (p === NOTICE ? null : t)), /W14 .*NOTICE\.txt: file missing/);
+  fails(mutate(NOTICE, "Alan Buscaglia", "someone"), /W14 .*Alan Buscaglia/);
+  fails(mutate(NOTICE, "70704573dabcf1d91cc6f12bdc9d2c7db8cbef25", "0000"), /W14 .*commit/);
+  fails(mutate(NOTICE, "Copyright (c) 2023 LobeHub", "x"), /W14 .*LobeHub/);
+  fails(mutate(NOTICE, "Copyright (c) 2026 0toshigami", "x"), /W14 .*0toshigami/);
+  fails(mutate(NOTICE, "Copyright (c) 2020 Riey", "x"), /W14 .*Riey/);
+  fails(mutate(NOTICE, "option-ext is licensed MPL-2.0", "option-ext is licensed MIT"), /W14 .*option-ext/);
+  fails(mutate(NOTICE, "CREDITS.md", "credits"), /W14 .*CREDITS/);
+  fails(mutate(NOTICE, "5. Contributors", "5. Contributors\n\nCopyright (c) 2026 Lorenzo Dalmau"), /W14 .*copyright/);
+  fails(mutate(NOTICE, "5. Contributors", "5. Contributors\n\nCopyright (c) 2026 Somebody Else"), /W14 .*copyright/);
 });

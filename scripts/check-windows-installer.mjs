@@ -39,6 +39,16 @@
 //       pair, failing Setup with a non-zero exit code; [Code] deletes/renames nothing else and imports
 //       only CreateFileW/CloseHandle; the recovery step is in UpdateReadyMemo and the finish page. Text only.
 //
+//   W13 the CI workflow .github/workflows/windows-installer.yml stays safe (text only): no pull_request_target,
+//       one top-level `permissions: contents: read` and no other permissions, every `uses:` pinned to a full
+//       commit SHA, no release/tag/push tooling or secrets, artifacts uploaded only by the manual build-product job
+//       (needs installer-qa, 14 days retention), timeout-minutes on every job, windows-latest, concurrency with
+//       cancel-in-progress, and Inno Setup >= 6.4 installed only from a version and SHA-256 pinned in the
+//       workflow and verified before it runs (ensure-inno-setup.ps1 fails closed on a mismatch).
+//   W14 packaging/windows/NOTICE.txt is installed to {app}\NOTICE.txt and keeps the attribution: the upstream
+//       trademark notice quoted verbatim, the upstream commit, the three bundled MIT holders, option-ext MPL-2.0,
+//       CREDITS.md, and no copyright line for anyone else (never the maintainer).
+//
 // Run it with `node scripts/check-windows-installer.mjs [ROOT]`; the tests pass a temp tree.
 
 import { existsSync, readFileSync } from "node:fs";
@@ -47,6 +57,9 @@ import { fileURLToPath } from "node:url";
 
 export const ISS = "packaging/windows/installer.iss";
 export const GSD = "packaging/windows/gsd.cmd";
+export const NOTICE = "packaging/windows/NOTICE.txt";
+export const WORKFLOW = ".github/workflows/windows-installer.yml";
+export const ENSURE_INNO = "packaging/windows/tests/ensure-inno-setup.ps1";
 const UPSTREAM_APP_ID = "EA8317C7-3FC6-4F38-B4D6-C32357A71260";
 const GUID = /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i;
 const UPSTREAM_EXE = /gentle-shell-gpui\.exe/i;
@@ -402,7 +415,132 @@ export function check(root) {
   ) {
     add("W12", ISS, "the recovery step (copy the pair from {app}\\previous back, or reinstall the previous installer) must be in UpdateReadyMemo and in FinishedLabel/FinishedLabelNoIcons");
   }
+  checkWorkflow(root, add);
+  checkNotice(root, iss, add);
   return problems;
+}
+
+const atLeast = (version, major, minor) => {
+  const [a = 0, b = 0] = version.split(".").map(Number);
+  return a > major || (a === major && b >= minor);
+};
+
+/** W13: the Windows installer workflow, read as text. */
+function checkWorkflow(root, add) {
+  const path = join(root, WORKFLOW);
+  if (!existsSync(path)) return add("W13", WORKFLOW, "file missing, cannot confirm the workflow is safe");
+  const raw = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+  const text = raw.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  const w = (message) => add("W13", WORKFLOW, message);
+
+  if (/pull_request_target/.test(text)) w("pull_request_target is forbidden (it runs with secrets on untrusted code)");
+  if (/\bgh\s+(release|api)\b|\bgit\s+(tag|push)\b|softprops|create-release|action-gh-release/i.test(text)) {
+    w("release, tag or push tooling (gh release, git tag, git push, softprops): this workflow never publishes");
+  }
+  if (/\bsecrets\./.test(text) || /\bsecrets:\s*inherit/.test(text)) w("secrets are not allowed in this workflow (no signing, no publishing)");
+  if (/\b(choco|chocolatey|winget|scoop)\b/i.test(text)) w("no package manager installs: Inno Setup comes only from the pinned, hash-verified download");
+
+  // One top-level `permissions:` with exactly `contents: read`; any other permissions line fails.
+  const perms = [...text.matchAll(/^([ \t]*)permissions:(.*)$/gm)];
+  const top = text.match(/^permissions:[ \t]*\n((?:[ \t]+\S.*\n?)*)/m);
+  const entries = top ? top[1].split("\n").map((l) => l.trim()).filter(Boolean) : [];
+  if (perms.length !== 1 || !top || perms[0][1] !== "" || perms[0][2].trim() !== "" || entries.length !== 1 || entries[0] !== "contents: read") {
+    w("permissions must be exactly one top-level block with `contents: read` and nothing else (no job-level permissions)");
+  }
+
+  for (const [, ref] of text.matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)) {
+    if (!/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/.test(ref)) w(`action ${ref} is not pinned to a full 40-character commit SHA`);
+  }
+
+  const on = text.match(/^on:\n((?:[ \t]+.*\n|\n)*)/m)?.[1] ?? "";
+  const prBlock = on.match(/^  pull_request:\n((?:    .*\n)*)/m)?.[1] ?? "";
+  for (const p of ["packaging/windows/**", "scripts/check-windows-installer*", ".github/workflows/windows-installer.yml"]) {
+    if (!prBlock.includes(`- "${p}"`)) w(`the pull_request paths filter must list "${p}"`);
+  }
+  if (!/^  workflow_dispatch:/m.test(on)) w("workflow_dispatch trigger is required");
+  if (!/version:[\s\S]*?default: 0\.0\.0-ci/.test(on) || !/build_product:[\s\S]*?default: false/.test(on)) {
+    w("workflow_dispatch inputs must be version (default 0.0.0-ci) and build_product (boolean, default false)");
+  }
+  if (!/^concurrency:\n[ \t]+group:.*\n(?:[ \t]+.*\n)*?[ \t]+cancel-in-progress: true$/m.test(text)) {
+    w("concurrency with a group and cancel-in-progress: true is required");
+  }
+
+  const jobsText = text.match(/^jobs:\n([\s\S]*)$/m)?.[1] ?? "";
+  const jobs = {};
+  let current = null;
+  for (const line of jobsText.split("\n")) {
+    const head = line.match(/^  ([\w-]+):\s*$/);
+    if (head) jobs[(current = head[1])] = "";
+    else if (current) jobs[current] += line + "\n";
+  }
+  for (const [name, body] of Object.entries(jobs)) {
+    if (!/^    timeout-minutes:\s*\d+\s*$/m.test(body)) w(`job ${name} has no timeout-minutes`);
+    if (!/^    runs-on:\s*windows-latest\s*$/m.test(body)) w(`job ${name} must run on windows-latest`);
+    if (/upload-artifact/.test(body) && name !== "build-product") w(`job ${name} uploads an artifact: only build-product may upload`);
+  }
+  if (!jobs["installer-qa"]) w("job installer-qa is missing");
+  const product = jobs["build-product"];
+  if (product === undefined) w("job build-product is missing");
+  else {
+    if (!/^    if: github\.event_name == 'workflow_dispatch' && inputs\.build_product\s*$/m.test(product)) {
+      w("build-product must run only for workflow_dispatch with inputs.build_product");
+    }
+    if (!/^    needs: installer-qa\s*$/m.test(product)) w("build-product must need installer-qa");
+    if (!/upload-artifact/.test(product)) w("build-product must upload the installer artifact");
+    if (!/retention-days:\s*14\s*$/m.test(product)) w("artifact retention-days must be 14");
+    for (const d of ["AppVersion", "SourceExe", "ServerExe", "OutputDir", "IconFile"]) {
+      if (!product.includes(`/D${d}=`)) w(`build-product must pass /D${d}= to ISCC`);
+    }
+    if (!/--locked/.test(product) || !/--profile dist/.test(product)) w("build-product must build with --locked --profile dist");
+    if (!/0xenz0-dev-v\$\(\$env:PRODUCT_VERSION\)-windows-x64-setup\.exe/.test(product)) {
+      w("the installer name must be 0xenz0-dev-v<version>-windows-x64-setup.exe, as installer.iss writes it");
+    }
+  }
+
+  // Inno Setup: pinned version and SHA-256, minimum 6.4, verified before anything runs.
+  const version = text.match(/^\s*INNO_VERSION:\s*"(\d+(?:\.\d+)+)"/m)?.[1];
+  if (!version || !atLeast(version, 6, 4)) w("INNO_VERSION must be pinned to Inno Setup 6.4 or newer");
+  if (!/^\s*INNO_SHA256:\s*"[0-9a-f]{64}"\s*$/m.test(text)) w("INNO_SHA256 must be a pinned SHA-256 (64 lowercase hex digits)");
+  const mins = [...text.matchAll(/-MinVersion\s+(\d+\.\d+(?:\.\d+)*)/g)].map((m) => m[1]);
+  if (!mins.length || mins.some((m) => !atLeast(m, 6, 4))) w("every ensure-inno-setup.ps1 call must pass -MinVersion 6.4.0 or newer");
+  const ensurePath = join(root, ENSURE_INNO);
+  const ensure = existsSync(ensurePath) ? readFileSync(ensurePath, "utf8").replace(/\r\n/g, "\n") : "";
+  const verify = ensure.search(/if \(\$actual -ne \$Sha256\) \{\n\s*Remove-Item[^\n]*\n\s*throw /);
+  const launch = ensure.search(/Start-Process -FilePath \$setup/);
+  if (verify < 0 || launch < 0 || verify > launch || !/Get-FileHash -LiteralPath \$setup -Algorithm SHA256/.test(ensure) || !/\$Sha256 -notmatch '\^\[0-9a-f\]\{64\}\$'/.test(ensure)) {
+    w(`${ENSURE_INNO} must hash the download and fail closed (throw) on a SHA-256 mismatch before running it`);
+  }
+}
+
+/** W14: NOTICE.txt is shipped and keeps the attribution; nothing is claimed for the maintainer. */
+function checkNotice(root, iss, add) {
+  const n = (message) => add("W14", NOTICE, message);
+  if (!/^Source: "NOTICE\.txt"; DestDir: "\{app\}"; Flags: ignoreversion$/m.test(iss)) {
+    add("W14", ISS, "NOTICE.txt is not installed to {app}\\NOTICE.txt");
+  }
+  const path = join(root, NOTICE);
+  if (!existsSync(path)) return n("file missing");
+  const raw = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+  const flat = raw.replace(/\n\s*>\s?/g, " ").replace(/\s+/g, " ");
+  const quote =
+    "**Trademark notice:** The gentle-shell\u2122 and gentle-pi\u2122 names and associated logos are trademarks of Alan Buscaglia. The MIT License applies to the code; it does not permit implying endorsement or official affiliation. See Gentle Shell's [TRADEMARKS.md](https://github.com/Gentleman-Programming/gentle-shell/blob/main/TRADEMARKS.md).";
+  if (!flat.includes(quote)) n("the upstream trademark notice naming Alan Buscaglia must be quoted verbatim");
+  if (!raw.includes("70704573dabcf1d91cc6f12bdc9d2c7db8cbef25")) n("the upstream commit 70704573dabcf1d91cc6f12bdc9d2c7db8cbef25 is not cited");
+  if (!/personal, privately distributed adaptation/.test(flat) || !/Gentleman Programming/.test(raw)) {
+    n("must say this is a personal, privately distributed adaptation based on Gentle Shell GPUI by Gentleman Programming");
+  }
+  if (!/no root LICENSE file and no copyright line/.test(flat)) n("must state that upstream has no root LICENSE text or copyright line and that none is claimed");
+  const holders = ["Copyright (c) 2023 LobeHub", "Copyright (c) 2026 0toshigami", "Copyright (c) 2020 Riey"];
+  for (const h of holders) if (!raw.includes(h)) n(`must name the bundled MIT holder ${h.replace("Copyright (c) ", "")} (${h})`);
+  if (!/option-ext is licensed MPL-2\.0/.test(flat) || !/unmodified/.test(flat)) n("must say option-ext is MPL-2.0 and used unmodified");
+  if (!/dependency-licenses\.txt/.test(raw)) n("must refer to the dependency-licenses.txt produced by the build");
+  if (!/CREDITS\.md/.test(raw)) n("must mention CREDITS.md for contributors");
+  // No copyright line for anyone but the three named holders (never the maintainer).
+  const seen = [...raw.matchAll(/Copyright \([cC]\) (\d{4}) ([^\n.]+)/g)].map((m) => `Copyright (c) ${m[1]} ${m[2].trim()}`);
+  const stray = seen.filter((l) => !holders.includes(l));
+  if (stray.length || /copyright[^\n]*(lorenzo|dalma)/i.test(raw)) {
+    n(`unexpected copyright line (only the three bundled holders may appear, never the maintainer): ${stray.join("; ")}`);
+  }
 }
 
 if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
@@ -412,5 +550,5 @@ if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
     console.error(`\n${problems.length} Windows installer problem(s). This checks the script's text only; it does not build or install.`);
     process.exit(1);
   }
-  console.log("windows-installer: ok (W1-W12, text only)");
+  console.log("windows-installer: ok (W1-W14, text only)");
 }
