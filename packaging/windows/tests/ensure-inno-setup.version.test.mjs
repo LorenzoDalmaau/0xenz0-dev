@@ -10,8 +10,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+// A checkout on Windows may turn the script's line endings into CRLF, so the function is cut out of LF-normalised text.
+export function extractFunction(text) {
+  const lf = text.replace(/\r\n/g, "\n");
+  const start = lf.indexOf("function Get-IsccVersion");
+  const end = lf.indexOf("\n}\n", start);
+  assert.ok(start >= 0 && end > start, "Get-IsccVersion was not found in ensure-inno-setup.ps1");
+  return lf.slice(start, end + 3);
+}
 const SCRIPT = readFileSync(join(HERE, "ensure-inno-setup.ps1"), "utf8");
-const FUNCTION = SCRIPT.slice(SCRIPT.indexOf("function Get-IsccVersion"), SCRIPT.indexOf("\n}\n", SCRIPT.indexOf("function Get-IsccVersion")) + 3);
+const FUNCTION = extractFunction(SCRIPT);
 const powershell = spawnSync("powershell.exe", ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.Major"], { encoding: "utf8" });
 const skip = powershell.status !== 0 && "Windows PowerShell is not available";
 
@@ -48,4 +56,18 @@ test("an unreadable or all-zero version fails closed and says what it saw", { sk
   const none = run(["no version here"]);
   assert.notEqual(none.status, 0);
   assert.match(none.text, /banner: 'no version here'/);
+});
+
+test("the function is found whether the script has LF or CRLF line endings", () => {
+  const lf = SCRIPT.replace(/\r\n/g, "\n");
+  const crlf = lf.replace(/\n/g, "\r\n");
+  assert.equal(extractFunction(crlf), extractFunction(lf));
+  assert.match(extractFunction(crlf), /^function Get-IsccVersion[\s\S]*\n}\n$/);
+});
+
+test("a missing function can never look like a failed-closed result", { skip }, () => {
+  // Without the function PowerShell reports 'not recognized' and still exits 0: the tests above must see RESULT=.
+  const out = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `${FUNCTION}\n(Get-Command Get-IsccVersion).CommandType`], { encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /Function/);
 });
