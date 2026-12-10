@@ -103,7 +103,9 @@ The output is `dist\0xenz0-dev-v<version>-windows-x64-setup.exe`. `AppVersion` i
 - a read-only check against this fork's own server state folder reports open sessions, or cannot tell (it runs the installed server's `status`, then `list --json` if a server answers; it never starts or stops anything, and it refuses when `GENTLE_SHELL_GPUI_DATA_DIR` is set);
 - the current exe pair cannot be saved.
 
-Setup never closes, kills or restarts any program, never restarts Windows and never stops a service. After copying, it checks that both installed exes match the ones built into the installer (SHA-256) and, if not, tries to put the saved pair back, says whether that worked, and exits with a non-zero code. Setup cannot abort once it has copied, so it still finishes; shortcuts and registry entries are not rolled back.
+Setup never closes, kills or restarts any program, never restarts Windows and never stops a service. After copying, it checks that both installed exes match the ones built into the installer (SHA-256) and, if not, tries to put the saved pair back, says whether that worked, and exits with a non-zero code. This restore path is implemented, but no test run has exercised it. Setup cannot abort once it has copied, so it still finishes; shortcuts and registry entries are not rolled back.
+
+**What has been tested.** A GitHub-hosted Windows runner installs, upgrades and uninstalls the installer silently with **stand-in executables** (a small program that answers `status` and `list --json`; the real server was never started). It showed: a silent install; refusal with exit code 7, nothing changed and no process ended, while the app or server executable is in use or the stand-in reports an open session; the `PATH` entry restored exactly (existence, type and value); the data folder identical after install, refusals and uninstall; `{app}\previous` holding the old pair byte for byte after an upgrade, and the manual recovery below putting it back. **Not tested:** a real `gentle-shell-server`, the SHA-256 mismatch restore, a silent uninstall while the server runs, an installation on a clean Windows, and the real product build. Treat those as unverified.
 
 **If an update misbehaves.** Before replacing anything Setup keeps the previous exe pair in `{app}\previous` (staged in `previous.new` and rotated through `previous.old`). To go back, close 0xenz0-dev and copy `0xenz0-dev-shell.exe` and `gentle-shell-server.exe` (both together, never one) from `previous` over the files next to them, or run the previous installer again. The finish page says the same.
 
@@ -126,6 +128,8 @@ Build packages locally:
 Build profiles: `cargo run --release` uses Cargo's default release settings, so local optimized builds stay quick. Packages use `--profile dist` (thin LTO, one codegen unit, stripped): about a third smaller, much slower to build. The scripts and the Release workflow build `dist`.
 
 Workflows: **CI** runs clippy and the tests on macOS, Linux and Windows for pushes to `main` and pull requests (Markdown-only changes skip it). **Release** builds and publishes packages for `v*` tags. **Cache warm** builds the `dist` profile on `main` only when `Cargo.lock`, a `Cargo.toml` or the release workflows change, and saves the dependency cache that tag builds restore (GitHub doesn't let one tag reuse another tag's cache).
+
+The steps below are upstream's. This fork's releases are not made by upstream's Release workflow (removed here) and its binaries must not be published; see the license caveat in [`fork-identity.md`](fork-identity.md).
 
 Cut a release:
 
