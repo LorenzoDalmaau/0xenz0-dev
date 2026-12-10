@@ -152,9 +152,10 @@ try {
       if ($v -eq 'v2') { [IO.File]::AppendAllText($t, 'x') }
     }
     $out = & $Iscc "/DAppVersion=$($v.Substring(1)).0.0" "/DSourceExe=$work\$v\0xenz0-dev-shell.exe" "/DServerExe=$work\$v\gentle-shell-server.exe" "/DOutputDir=$work\out$v" "/DIconFile=$IconFile" $Installer 2>&1
-    $iscc = $LASTEXITCODE
-    "--- ISCC $v (exit $iscc) ---"; $out | ForEach-Object { "$_" }
-    if ($iscc -ne 0) { throw "ISCC failed for $v with exit code $iscc" }
+    # Not `$iscc`: PowerShell variables ignore case, so that would overwrite the -Iscc parameter (the compiler's path).
+    $isccExit = $LASTEXITCODE
+    "--- ISCC $v (exit $isccExit) ---"; $out | ForEach-Object { "$_" }
+    if ($isccExit -ne 0) { throw "ISCC failed for $v with exit code $isccExit" }
     $found = @(Get-ChildItem "$work\out$v" -Filter '*-setup.exe')
     if ($found.Count -ne 1) { throw "expected exactly one setup exe for $v, found $($found.Count)" }
     $setup[$v] = $found[0].FullName

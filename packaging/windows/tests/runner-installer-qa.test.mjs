@@ -70,8 +70,8 @@ test("exit codes follow Inno's documentation: 7 for a refused install, non-zero 
 
 test("compiler output is kept and shown, and a failing compile or a duplicate setup exe stops the run", () => {
   assert.match(code, /\$out = & \$Iscc[\s\S]*2>&1/);
-  assert.match(code, /ISCC \$v \(exit \$iscc\)/);
-  assert.match(code, /if \(\$iscc -ne 0\) \{ throw/);
+  assert.match(code, /ISCC \$v \(exit \$isccExit\)/);
+  assert.match(code, /if \(\$isccExit -ne 0\) \{ throw/);
   assert.doesNotMatch(code, /\$Iscc[^\n]*\| Out-Null/);
 });
 
@@ -143,5 +143,15 @@ test("the registry is only reached after the runner guard", () => {
   assert.ok(guard > 0);
   for (const marker of [". (Join-Path $here 'path-state.ps1')", "New-RegistryPathBackend", "Get-PathState"]) {
     assert.ok(text.indexOf(marker) > guard, `${marker} comes before the guard`);
+  }
+});
+
+test("no variable shadows a parameter: PowerShell names ignore case ($iscc would overwrite -Iscc)", () => {
+  const code = readFileSync(SCRIPT, "utf8").split(/\r?\n/).map((line) => line.replace(/#.*$/, "")).join("\n");
+  const params = [...code.matchAll(/\[(?:string|switch|bool|int)\]\s*\$(\w+)/gi)].map((m) => m[1].toLowerCase());
+  assert.ok(params.includes("iscc"), "the -Iscc parameter was not found");
+  for (const name of new Set(params)) {
+    const assigned = [...code.matchAll(new RegExp(`^\\s*\\$${name}\\s*=`, "gim"))];
+    assert.equal(assigned.length, 0, `a parameter named $${name} is reassigned (case-insensitively) in runner-installer-qa.ps1`);
   }
 });
