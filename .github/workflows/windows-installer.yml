@@ -1,0 +1,183 @@
+name: Windows installer
+
+# QA for the 0xenz0-dev Windows installer (issue #31). Pull requests only run the QA job, which builds test
+# installers from stand-in executables: no product binary is built or uploaded. The product build is manual
+# (workflow_dispatch with build_product=true). This workflow never creates a tag or a release, uses no
+# secrets and does no code signing. scripts/check-windows-installer.mjs (rule W13) guards these properties.
+
+on:
+  pull_request:
+    paths:
+      - "packaging/windows/**"
+      - "scripts/check-windows-installer*"
+      - ".github/workflows/windows-installer.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Product version used in the installer name and AppVersion (for example 1.0.0)
+        type: string
+        default: 0.0.0-ci
+      build_product:
+        description: Also build the real application and server and assemble the installer
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Inno Setup 6.7.4, official release asset from github.com/jrsoftware/issrc (linked from jrsoftware.org/isdl.php).
+  # The SHA-256 is the asset digest published by GitHub for that release and equals the hash of the downloaded file.
+  INNO_VERSION: "6.7.4"
+  INNO_SHA256: "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c"
+
+jobs:
+  installer-qa:
+    name: Installer QA
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Check the installer script
+        run: node scripts/check-windows-installer.mjs
+
+      - name: Run the installer tests
+        shell: pwsh
+        run: |
+          $tests = @('scripts/check-windows-installer.test.mjs') + @(Get-ChildItem packaging/windows/tests -Filter '*.test.mjs' | ForEach-Object { $_.FullName })
+          node --test @tests
+          if ($LASTEXITCODE -ne 0) { throw "node tests failed with exit code $LASTEXITCODE" }
+
+      - name: Ensure Inno Setup 6.4 or newer
+        id: inno
+        shell: pwsh
+        run: ./packaging/windows/tests/ensure-inno-setup.ps1 -Version $env:INNO_VERSION -Sha256 $env:INNO_SHA256 -MinVersion 6.4.0
+
+      - name: Run the installer on this runner (stand-in executables)
+        shell: pwsh
+        env:
+          ISCC: ${{ steps.inno.outputs.iscc }}
+        run: ./packaging/windows/tests/runner-installer-qa.ps1 -Iscc $env:ISCC -IconFile "$env:GITHUB_WORKSPACE\packaging\icons\0xenz0-dev-shell.ico"
+
+  build-product:
+    name: Build product installer
+    if: github.event_name == 'workflow_dispatch' && inputs.build_product
+    needs: installer-qa
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Validate the version
+        shell: pwsh
+        env:
+          PRODUCT_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:PRODUCT_VERSION -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$') {
+            throw "version must look like 1.0.0 or 1.0.0-rc.1, got '$env:PRODUCT_VERSION'"
+          }
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: false
+
+      - name: Check dependency licenses
+        shell: pwsh
+        run: |
+          cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc | Out-File -FilePath "$env:RUNNER_TEMP\metadata.json" -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed with $LASTEXITCODE" }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\out" | Out-Null
+          node packaging/windows/tests/dependency-licenses.mjs "$env:RUNNER_TEMP\metadata.json" "$env:RUNNER_TEMP\out\dependency-licenses.txt"
+          if ($LASTEXITCODE -ne 0) { throw "dependency license check failed with $LASTEXITCODE" }
+
+      # Static C runtime (packaging/windows/cargo-config.toml), as the upstream packaging does, so a clean Windows
+      # needs no Visual C++ Redistributable.
+      - name: Build the application and the server
+        run: cargo --config packaging/windows/cargo-config.toml build --locked --profile dist --target x86_64-pc-windows-msvc -p gentle-shell-gpui -p gentle-shell-server
+
+      - name: Check the static runtime
+        shell: pwsh
+        run: |
+          ./packaging/windows/check-runtime.ps1 -Exe target/x86_64-pc-windows-msvc/dist/0xenz0-dev-shell.exe
+          ./packaging/windows/check-runtime.ps1 -Exe target/x86_64-pc-windows-msvc/dist/gentle-shell-server.exe
+
+      - name: Ensure Inno Setup 6.4 or newer
+        id: inno
+        shell: pwsh
+        run: ./packaging/windows/tests/ensure-inno-setup.ps1 -Version $env:INNO_VERSION -Sha256 $env:INNO_SHA256 -MinVersion 6.4.0
+
+      - name: Assemble the installer, checksums and build info
+        id: package
+        shell: pwsh
+        env:
+          ISCC: ${{ steps.inno.outputs.iscc }}
+          PRODUCT_VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $out = Join-Path $env:RUNNER_TEMP 'out'
+          $appExe = Join-Path $root 'target\x86_64-pc-windows-msvc\dist\0xenz0-dev-shell.exe'
+          $srvExe = Join-Path $root 'target\x86_64-pc-windows-msvc\dist\gentle-shell-server.exe'
+          $icon = Join-Path $root 'packaging\icons\0xenz0-dev-shell.ico'
+          $iss = Join-Path $root 'packaging\windows\installer.iss'
+          & $env:ISCC "/DAppVersion=$env:PRODUCT_VERSION" "/DSourceExe=$appExe" "/DServerExe=$srvExe" "/DOutputDir=$out" "/DIconFile=$icon" $iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          $name = "0xenz0-dev-v$($env:PRODUCT_VERSION)-windows-x64-setup.exe"
+          $setup = Join-Path $out $name
+          if (-not (Test-Path -LiteralPath $setup)) { throw "expected installer $setup was not produced" }
+
+          $sums = foreach ($f in @($setup, $appExe, $srvExe)) {
+            '{0}  {1}' -f (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path -Leaf $f)
+          }
+          $sums | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+
+          $short = $env:GITHUB_SHA.Substring(0, 7)
+          $rustc = (rustc --version)
+          $isccVersion = (Get-Item -LiteralPath $env:ISCC).VersionInfo.ProductVersion
+          @(
+            "product: 0xenz0-dev"
+            "version: $($env:PRODUCT_VERSION)"
+            "commit: $($env:GITHUB_SHA)"
+            "ref: $($env:GITHUB_REF)"
+            "run: $($env:GITHUB_RUN_ID) attempt $($env:GITHUB_RUN_ATTEMPT)"
+            "rustc: $rustc"
+            "inno setup: $isccVersion"
+            "target: x86_64-pc-windows-msvc, cargo profile dist"
+            "unsigned: no code signing; Windows SmartScreen may warn"
+          ) | Set-Content -LiteralPath (Join-Path $out 'BUILD-INFO.txt') -Encoding utf8
+          "artifact=0xenz0-dev-v$($env:PRODUCT_VERSION)-windows-x64-$short" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Get-ChildItem -LiteralPath $out | Format-Table Name, Length
+
+      - name: Upload the installer and its evidence
+        # v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: |
+            ${{ runner.temp }}/out/0xenz0-dev-v*-windows-x64-setup.exe
+            ${{ runner.temp }}/out/SHA256SUMS.txt
+            ${{ runner.temp }}/out/dependency-licenses.txt
+            ${{ runner.temp }}/out/BUILD-INFO.txt
+          if-no-files-found: error
+          retention-days: 14

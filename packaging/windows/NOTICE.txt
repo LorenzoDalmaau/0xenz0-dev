@@ -1,0 +1,82 @@
+0xenz0-dev - notices and attributions
+
+This file is installed next to the program as NOTICE.txt. It records where
+the software comes from. It is factual attribution only.
+
+1. What this is
+
+0xenz0-dev is a personal, privately distributed adaptation based on Gentle
+Shell GPUI (gentle-shell-gpui) by Gentleman Programming:
+https://github.com/Gentleman-Programming/gentle-shell-gpui
+The adaptation is used by its maintainer on their own computers. It is not
+offered to the public and is not affiliated with or endorsed by upstream.
+
+2. Upstream license statement (quoted, not paraphrased)
+
+The upstream README, at commit 70704573dabcf1d91cc6f12bdc9d2c7db8cbef25,
+shows the badge "License: MIT" and carries this notice, quoted verbatim (README lines 434-440):
+
+  > **Trademark notice:** The gentle-shell™ and gentle-pi™ names and
+  > associated logos are trademarks of Alan Buscaglia. The MIT License applies
+  > to the code; it does not permit implying endorsement or official
+  > affiliation. See Gentle Shell's [TRADEMARKS.md](https://github.com/Gentleman-Programming/gentle-shell/blob/main/TRADEMARKS.md).
+
+The upstream repository, at that commit, contains no root LICENSE file and no
+copyright line for the main code. None is claimed or invented here: the
+copyright holder and year of the upstream code are not stated in any license
+text, and the MIT declaration above is the only license statement found.
+No copyright line is added by this adaptation.
+
+3. Bundled components with their own MIT licenses
+
+Each component below is distributed under the MIT License, with the holder
+named in the component's own LICENSE file in the source repository:
+
+  - Provider icons (crates/app/assets/providers), from LobeHub's Lobe Icons
+    (https://github.com/lobehub/lobe-icons): Copyright (c) 2023 LobeHub.
+  - Theme scenes (crates/app/themes/scenes):
+    Copyright (c) 2026 0toshigami.
+  - xim-ctext (vendor/xim-ctext), vendored source: Copyright (c) 2020 Riey.
+    It is for the Linux input method and is not part of the Windows
+    dependency graph; it is listed because it is bundled in the repository.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+4. Rust dependencies
+
+The program is built from Rust crates from crates.io. Every build that
+produces an installer also produces dependency-licenses.txt (name, version,
+license and source of each crate for the Windows build) and fails when a crate
+has no license field, a GPL, AGPL or LGPL license, or a license outside an
+explicit allowlist (MPL-2.0 is accepted only for option-ext). That list is the summary
+of dependency licenses. When this notice was written, a review of the locked
+dependency graph found permissive licenses (MIT, Apache-2.0, BSD, ISC, Zlib,
+Unicode and similar) except one. The build check does not review the
+attribution obligations of each license, and this file does not reproduce the
+full license text of each crate:
+
+  - option-ext is licensed MPL-2.0 (file-level copyleft). It is used
+    unmodified, as published on crates.io. Its source is available at
+    https://crates.io/crates/option-ext.
+
+5. Contributors
+
+CREDITS.md in the source repository lists the contributors.

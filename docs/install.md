@@ -20,7 +20,7 @@ On first launch, or whenever something required is missing, a setup screen check
 Download the asset for your system from [Releases](https://github.com/Gentleman-Programming/gentle-shell-gpui/releases) (names under [Packages and releases](#packages-and-releases)).
 
 - **macOS:** open `gentle-shell-gpui-<version>-macos-aarch64.dmg` (Apple silicon) or `…-macos-x86_64.dmg` (Intel) and drag **Gentle Shell** onto **Applications**. The app is ad-hoc signed, not notarized, so the first launch is blocked: right-click the app → **Open** → **Open**, or allow it in System Settings → Privacy & Security → **Open Anyway**. From a terminal, `xattr -dr com.apple.quarantine /Applications/"Gentle Shell.app"` does the same. Later versions install from inside the app ([Updating the app](#updating-the-app)).
-- **Windows:** run `gentle-shell-gpui-<version>-windows-x86_64-setup.exe`. It installs for your user only (no admin rights) into `%LOCALAPPDATA%\Programs\Gentle Shell`, adds Gentle Shell to the Start menu (and the desktop if you tick it) and to Apps → Installed apps for uninstalling, and puts the `gsd` command on your user PATH; installing a newer setup over it upgrades in place. SmartScreen may warn about an unknown publisher: **More info** → **Run anyway**. The `…-windows-x86_64.zip` holds the bare exe (the in-app updater uses it). Windows release builds link the MSVC C runtime statically, so the installer, portable executable and in-app updates do not need a separate Visual C++ Redistributable. The in-app browser uses the Microsoft Edge WebView2 Runtime, which Windows 11 and updated Windows 10 already have.
+- **Windows (0xenz0-dev fork):** run `0xenz0-dev-v<version>-windows-x64-setup.exe` from this repository's releases; see [Windows installer (0xenz0-dev)](#windows-installer-0xenz0-dev). The rest of this bullet describes upstream's installer: it installs for your user only, adds a Start menu entry (and the desktop if you tick it) and the `gsd` command on your user PATH, and installing a newer setup over it upgrades in place. SmartScreen may warn about an unknown publisher: **More info** → **Run anyway**. Windows release builds link the MSVC C runtime statically, so no separate Visual C++ Redistributable is needed. The in-app browser uses the Microsoft Edge WebView2 Runtime, which Windows 11 and updated Windows 10 already have.
 - **Linux:** extract the tarball and run `gentle-shell-gpui-<version>/gentle-shell-gpui`. Open the command palette (Ctrl+K) and choose **Install desktop entry** to add the app and its icon to your launcher. Choose **Remove desktop entry** to remove the app-managed launcher and icon. A matching older, unmarked launcher and an existing unmarked icon are left in place; files that conflict with the installation are not overwritten. The app links WebKitGTK 4.1 for its in-app browser: on Debian or Ubuntu (22.04 or newer) `sudo apt install libwebkit2gtk-4.1-0` if it isn't installed yet. Video theme backgrounds play through GStreamer, which WebKitGTK already brings: WebM (VP8/VP9) needs `gstreamer1.0-plugins-good`, MP4/MOV with H.264 or HEVC also `gstreamer1.0-libav`.
 
 ## From source (no release installed)
@@ -74,6 +74,45 @@ The check cache and the skipped version are in `<data dir>/0xenz0-dev-shell/app-
 
 <a id="packages-and-releases"></a>
 
+## Windows installer (0xenz0-dev)
+
+This fork ships its own Windows x64 installer, `packaging/windows/installer.iss`. It is for the maintainer's personal use: releases live in this repository's private GitHub Releases, and the installer is not offered to the public. Installing on a completely clean Windows (no Node, Git or Gentle Shell yet) has **not been validated**: it is a recorded pending limitation. The installer only places 0xenz0-dev and its server; the first-run setup screen installs the rest as described in [First run](#first-run--setup-checks-whats-missing).
+
+**Build it** (Inno Setup **6.4 or newer** is required: the script verifies the installed files with `GetSHA256OfFile`, new in 6.4). All paths must be absolute, because ISCC resolves them from its own folder:
+
+```powershell
+cargo --config packaging/windows/cargo-config.toml build --locked --profile dist --target x86_64-pc-windows-msvc -p gentle-shell-gpui -p gentle-shell-server
+$root = (Get-Location).Path
+ISCC /DAppVersion=1.0.0 `
+  "/DSourceExe=$root\target\x86_64-pc-windows-msvc\dist\0xenz0-dev-shell.exe" `
+  "/DServerExe=$root\target\x86_64-pc-windows-msvc\dist\gentle-shell-server.exe" `
+  "/DOutputDir=$root\dist" `
+  "/DIconFile=$root\packaging\icons\0xenz0-dev-shell.ico" `
+  packaging\windows\installer.iss
+```
+
+The output is `dist\0xenz0-dev-v<version>-windows-x64-setup.exe`. `AppVersion` is the product version and is independent of the crate version; the server keeps upstream's name (`gentle-shell-server.exe`) so Desktop, server and CLI stay compatible. The **Windows installer** workflow (`.github/workflows/windows-installer.yml`) does the same on a GitHub-hosted runner: pull requests only run the installer QA with stand-in executables; **Run workflow** with `build_product` ticked builds the real pair and uploads the installer, `SHA256SUMS.txt`, `dependency-licenses.txt` and `BUILD-INFO.txt` as a 14-day artifact. It never creates a tag or a release; publishing stays a manual, approved step.
+
+**Install.** Setup is per user (no administrator rights): it installs into `%LOCALAPPDATA%\Programs\0xenz0-dev` (the Start menu entry, an optional desktop icon, `{app}\NOTICE.txt` and the `gsd` command on the user PATH included) and registers an uninstaller under Apps → Installed apps. It is Windows x64 only. It uses the fork's own AppId, so it never touches an installed upstream Gentle Shell.
+
+**Upgrade by hand.** There is no automatic updater: download the new installer from the releases page, check its hash against `SHA256SUMS.txt`, close 0xenz0-dev (every tab) and run it over the existing install. Setup detects the previous install (same AppId) and updates the app and its companion server together, in place. The update is **not atomic**: Setup checks that nothing is in use before it copies, but a program started in the moment between that check and the copy can still leave a new app next to an old server. Setup detects that mismatch afterwards (see below) and tries to put the saved pair back; if that fails too, use the recovery step below.
+
+**What Setup checks, and refuses.** Before any file changes, Setup refuses (and says what to do; nothing was changed) when:
+
+- `0xenz0-dev-shell.exe` or `gentle-shell-server.exe` in the install folder is in use;
+- a read-only check against this fork's own server state folder reports open sessions, or cannot tell (it runs the installed server's `status`, then `list --json` if a server answers; it never starts or stops anything, and it refuses when `GENTLE_SHELL_GPUI_DATA_DIR` is set);
+- the current exe pair cannot be saved.
+
+Setup never closes, kills or restarts any program, never restarts Windows and never stops a service. After copying, it checks that both installed exes match the ones built into the installer (SHA-256) and, if not, tries to put the saved pair back, says whether that worked, and exits with a non-zero code. This restore path is implemented, but no test run has exercised it. Setup cannot abort once it has copied, so it still finishes; shortcuts and registry entries are not rolled back.
+
+**What has been tested.** A GitHub-hosted Windows runner installs, upgrades and uninstalls the installer silently with **stand-in executables** (a small program that answers `status` and `list --json`; the real server was never started). It showed: a silent install; refusal with exit code 7, nothing changed and no process ended, while the app or server executable is in use or the stand-in reports an open session; the `PATH` entry restored exactly (existence, type and value); the data folder identical after install, refusals and uninstall; `{app}\previous` holding the old pair byte for byte after an upgrade, and the manual recovery below putting it back. **Not tested:** a real `gentle-shell-server`, the SHA-256 mismatch restore, a silent uninstall while the server runs, an installation on a clean Windows, and the real product build. Treat those as unverified.
+
+**If an update misbehaves.** Before replacing anything Setup keeps the previous exe pair in `{app}\previous` (staged in `previous.new` and rotated through `previous.old`). To go back, close 0xenz0-dev and copy `0xenz0-dev-shell.exe` and `gentle-shell-server.exe` (both together, never one) from `previous` over the files next to them, or run the previous installer again. The finish page says the same.
+
+**Data is preserved.** Conversations, profiles, sign-ins, Engram memory and remote-access settings live outside the install folder (the app's data folder under `%APPDATA%`, Gentle Shell's own homes) and are never read, written or deleted by Setup, update or uninstall. Uninstall removes the program files, the `gsd` PATH entry only if this install added it, and the `previous*` recovery copies.
+
+**Not covered.** No auto-update, no side-by-side versions, no code signing (SmartScreen may warn), no release automation. Back up your data folders and keep the previous installer before replacing your current install.
+
 ## Packages and releases
 
 What each release ships, how to build the packages yourself, and how a release is cut. The full release pipeline is in [Development → Releases](development.md#releases).
@@ -84,11 +123,13 @@ Build packages locally:
 
 - macOS: `packaging/macos/bundle.sh aarch64-apple-darwin 0.1.0` → `dist/Gentle Shell.app`, `dist/gentle-shell-gpui-0.1.0-macos-aarch64.zip` and `.dmg` (`x86_64-apple-darwin` for Intel; it cross-compiles from Apple silicon). `GENTLE_BIN=<path>` packages an existing build instead.
 - Linux: `packaging/linux/package.sh x86_64-unknown-linux-gnu 0.1.0` → `dist/gentle-shell-gpui-0.1.0-linux-x86_64.tar.gz`.
-- Windows: the icon and version info are embedded in the exe by `crates/app/build.rs`; the installer is `packaging/windows/installer.iss` (Inno Setup 6: `ISCC /DAppVersion=<v> /DSourceExe=<exe> /DOutputDir=dist /DIconFile=packaging\icons\icon.ico packaging\windows\installer.iss`).
+- Windows: the icon and version info are embedded in the exe by `crates/app/build.rs`; the 0xenz0-dev installer is `packaging/windows/installer.iss` (Inno Setup 6.4+, see [Windows installer (0xenz0-dev)](#windows-installer-0xenz0-dev) for the command line).
 
 Build profiles: `cargo run --release` uses Cargo's default release settings, so local optimized builds stay quick. Packages use `--profile dist` (thin LTO, one codegen unit, stripped): about a third smaller, much slower to build. The scripts and the Release workflow build `dist`.
 
 Workflows: **CI** runs clippy and the tests on macOS, Linux and Windows for pushes to `main` and pull requests (Markdown-only changes skip it). **Release** builds and publishes packages for `v*` tags. **Cache warm** builds the `dist` profile on `main` only when `Cargo.lock`, a `Cargo.toml` or the release workflows change, and saves the dependency cache that tag builds restore (GitHub doesn't let one tag reuse another tag's cache).
+
+The steps below are upstream's. This fork's releases are not made by upstream's Release workflow (removed here) and its binaries must not be published; see the license caveat in [`fork-identity.md`](fork-identity.md).
 
 Cut a release:
 
