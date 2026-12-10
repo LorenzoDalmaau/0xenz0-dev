@@ -35,6 +35,8 @@ function Get-IsccVersion([string]$path, [string[]]$registryKeys = @('HKLM:\SOFTW
   }
   try {
     $banner = (& $path 2>&1 | Out-String)
+    # ISCC with no arguments prints its usage and exits 1. GitHub ends a step with the last native exit code, so forget it.
+    $global:LASTEXITCODE = 0
     $m = [regex]::Match($banner, 'Compiler engine version:\s*Inno Setup\s+(\d+\.\d+(\.\d+)*)')
     $head = (($banner -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 4) -join ' | ')
     & $add 'banner' $(if ($m.Success) { $m.Groups[1].Value } else { $head })
@@ -84,3 +86,4 @@ $version = Get-IsccVersion $iscc
 if ($version -lt $min) { throw "ISCC $version is older than the required $min" }
 Write-Output "using ISCC $version at $iscc"
 if ($env:GITHUB_OUTPUT) { "iscc=$iscc" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append }
+exit 0

@@ -71,3 +71,22 @@ test("a missing function can never look like a failed-closed result", { skip }, 
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /Function/);
 });
+
+test("running the compiler for its banner leaves no failing exit code behind", { skip }, () => {
+  // The real ISCC exits 1 when started without arguments, and a GitHub step ends with the last native exit code.
+  const dir = mkdtempSync(join(tmpdir(), "iscc-exit-"));
+  try {
+    const fake = join(dir, "ISCC.cmd");
+    writeFileSync(fake, "@echo off\r\necho Compiler engine version: Inno Setup 6.7.1\r\nexit /b 1\r\n");
+    const code = `${FUNCTION}\n$null = Get-IsccVersion '${fake.replaceAll("'", "''")}' @()\nWrite-Output "LAST=$LASTEXITCODE"`;
+    const out = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", code], { encoding: "utf8" });
+    assert.equal(out.status, 0, `${out.stdout}${out.stderr}`);
+    assert.match(out.stdout, /LAST=0/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the script ends with an explicit success exit code", () => {
+  assert.match(SCRIPT.replace(/\r\n/g, "\n"), /\nexit 0\n$/);
+});
