@@ -90,3 +90,12 @@ test("running the compiler for its banner leaves no failing exit code behind", {
 test("the script ends with an explicit success exit code", () => {
   assert.match(SCRIPT.replace(/\r\n/g, "\n"), /\nexit 0\n$/);
 });
+
+test("BUILD-INFO takes the Inno Setup version from the ensure step, never from ISCC.exe's file version", () => {
+  const workflow = readFileSync(join(HERE, "..", "..", "..", ".github", "workflows", "windows-installer.yml"), "utf8").replace(/\r\n/g, "\n");
+  // ISCC.exe reports 0.0.0.0 on a hosted runner; a build record must not say so.
+  assert.doesNotMatch(workflow, /\(Get-Item -LiteralPath \$env:ISCC\)\.VersionInfo/);
+  assert.match(workflow, /ISCC_VERSION: \$\{\{ steps\.inno\.outputs\.version \}\}/);
+  assert.match(workflow, /\$isccVersion = \$env:ISCC_VERSION/);
+  assert.match(SCRIPT.replace(/\r\n/g, "\n"), /"version=\$version" \| Out-File -FilePath \$env:GITHUB_OUTPUT/);
+});

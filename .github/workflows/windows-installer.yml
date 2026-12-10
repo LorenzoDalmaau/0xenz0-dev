@@ -132,6 +132,7 @@ jobs:
         shell: pwsh
         env:
           ISCC: ${{ steps.inno.outputs.iscc }}
+          ISCC_VERSION: ${{ steps.inno.outputs.version }}
           PRODUCT_VERSION: ${{ inputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -154,7 +155,9 @@ jobs:
 
           $short = $env:GITHUB_SHA.Substring(0, 7)
           $rustc = (rustc --version)
-          $isccVersion = (Get-Item -LiteralPath $env:ISCC).VersionInfo.ProductVersion
+          # ISCC.exe has no usable file version (0.0.0.0): the version comes from ensure-inno-setup.ps1.
+          $isccVersion = $env:ISCC_VERSION
+          if (-not $isccVersion -or $isccVersion -eq '0.0.0.0') { throw 'the Inno Setup version was not reported by the previous step' }
           @(
             "product: 0xenz0-dev"
             "version: $($env:PRODUCT_VERSION)"

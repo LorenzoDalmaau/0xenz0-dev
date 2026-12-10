@@ -85,5 +85,8 @@ if (-not $iscc) {
 $version = Get-IsccVersion $iscc
 if ($version -lt $min) { throw "ISCC $version is older than the required $min" }
 Write-Output "using ISCC $version at $iscc"
-if ($env:GITHUB_OUTPUT) { "iscc=$iscc" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append }
+if ($env:GITHUB_OUTPUT) {
+  "iscc=$iscc" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+  "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+}
 exit 0
