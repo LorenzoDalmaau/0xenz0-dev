@@ -45,6 +45,7 @@
 //       (needs installer-qa, 14 days retention), timeout-minutes on every job, windows-latest, concurrency with
 //       cancel-in-progress, and Inno Setup >= 6.4 installed only from a version and SHA-256 pinned in the
 //       workflow and verified before it runs (ensure-inno-setup.ps1 fails closed on a mismatch).
+//   W15 UpdateReadyMemo keeps Inno's documented parameter names; a keyword such as Type there stops ISCC.
 //   W14 packaging/windows/NOTICE.txt is installed to {app}\NOTICE.txt and keeps the attribution: the upstream
 //       trademark notice quoted verbatim, the upstream commit, the three bundled MIT holders, option-ext MPL-2.0,
 //       CREDITS.md, and no copyright line for anyone else (never the maintainer).
@@ -405,6 +406,11 @@ export function check(root) {
   ) {
     add("W12", ISS, "the [Run] launch of 0xenz0-dev-shell.exe must have Check: InstallVerified (false after a failed pair verification) so a failed update never starts the app");
   }
+  // W15: Inno calls UpdateReadyMemo with these documented parameter names, and a Pascal keyword such as `Type` there is
+  // rejected by ISCC ("Identifier expected", seen on a hosted runner), which no text check of the other rules could see.
+  if (!/function UpdateReadyMemo\(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String\): String;/.test(body)) {
+    add("W15", ISS, "UpdateReadyMemo must use Inno's documented parameter names (no Pascal keyword such as Type as a parameter)");
+  }
   const memo = body.match(/function UpdateReadyMemo[\s\S]*?\nend;/)?.[0] ?? "";
   const messages = iss.match(/^\[Messages\]\r?\n((?:(?!\[).*\r?\n?)*)/m)?.[1] ?? "";
   const recoveryText = /^(FinishedLabel|FinishedLabelNoIcons)=.*If this version does not work: close 0xenz0-dev, copy 0xenz0-dev-shell\.exe and gentle-shell-server\.exe \(both together\) from the previous folder inside the install folder back over the files next to it, or run the previous installer again\./gm;
@@ -550,5 +556,5 @@ if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
     console.error(`\n${problems.length} Windows installer problem(s). This checks the script's text only; it does not build or install.`);
     process.exit(1);
   }
-  console.log("windows-installer: ok (W1-W14, text only)");
+  console.log("windows-installer: ok (W1-W15, text only)");
 }

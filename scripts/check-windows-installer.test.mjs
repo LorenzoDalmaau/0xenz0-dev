@@ -59,7 +59,7 @@ function fails(root, pattern) {
 test("the real installer files pass", () => {
   const { code, out, err } = run(REPO);
   assert.equal(code, 0, err);
-  assert.equal(out, "windows-installer: ok (W1-W14, text only)\n");
+  assert.equal(out, "windows-installer: ok (W1-W15, text only)\n");
   assert.equal(err, "");
 });
 
@@ -422,4 +422,9 @@ test("W14: NOTICE.txt is installed and says what it must, and claims nothing for
   fails(mutate(NOTICE, "CREDITS.md", "credits"), /W14 .*CREDITS/);
   fails(mutate(NOTICE, "5. Contributors", "5. Contributors\n\nCopyright (c) 2026 Lorenzo Dalmau"), /W14 .*copyright/);
   fails(mutate(NOTICE, "5. Contributors", "5. Contributors\n\nCopyright (c) 2026 Somebody Else"), /W14 .*copyright/);
+});
+
+test("W15: UpdateReadyMemo keeps Inno's parameter names, never a Pascal keyword such as Type", () => {
+  fails(mutate(ISS, "MemoTypeInfo", "Type"), /W15 .*UpdateReadyMemo/);
+  fails(mutate(ISS, "MemoDirInfo", "Dir"), /W15 .*UpdateReadyMemo/);
 });

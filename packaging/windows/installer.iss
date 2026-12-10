@@ -409,13 +409,13 @@ end;
 // the default state folder (%APPDATA%\0xenz0-dev-shell\server) can belong to
 // a server of another install folder, and ownership by {app} cannot be proven
 // from here. The user closes the apps instead.
-function UpdateReadyMemo(Space, NewLine, MenuGroup, Dir, Group, Type, Components, Tasks: string): string;
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 begin
   Result := '';
-  if Dir <> '' then
-    Result := Dir + NewLine + NewLine;
-  if Tasks <> '' then
-    Result := Result + Tasks + NewLine + NewLine;
+  if MemoDirInfo <> '' then
+    Result := MemoDirInfo + NewLine + NewLine;
+  if MemoTasksInfo <> '' then
+    Result := Result + MemoTasksInfo + NewLine + NewLine;
   Result := Result + 'Before continuing, close 0xenz0-dev and its background server (gentle-shell-server.exe).' + NewLine +
     'Setup will not close or stop any process: if either is in use, or 0xenz0-dev still has open sessions, it stops before changing any file.' + NewLine + NewLine +
     'The current 0xenz0-dev-shell.exe and gentle-shell-server.exe are copied to the previous folder inside the install folder first. To go back, close 0xenz0-dev and copy that pair (both together) over the files next to it, or run the previous installer again.';
