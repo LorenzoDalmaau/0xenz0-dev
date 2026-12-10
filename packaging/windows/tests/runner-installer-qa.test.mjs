@@ -3,7 +3,7 @@
 // Run: node --test packaging/windows/tests/runner-installer-qa.test.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -61,7 +61,7 @@ test("it has no hardcoded host path and takes the data folder from the OS, not f
 });
 
 test("exit codes follow Inno's documentation: 7 for a refused install, non-zero for a refused uninstall, never 8 (restart)", () => {
-  assert.equal([...code.matchAll(/-eq 7\)/g)].length, 2);
+  assert.equal([...code.matchAll(/-eq 7\)/g)].length, 3, "app running, server running, and an open session");
   assert.doesNotMatch(code, /-eq 8\b/);
   assert.match(code, /\/NORESTART/);
   assert.match(code, /refused uninstall left every file/);
@@ -153,5 +153,106 @@ test("no variable shadows a parameter: PowerShell names ignore case ($iscc would
   for (const name of new Set(params)) {
     const assigned = [...code.matchAll(new RegExp(`^\\s*\\$${name}\\s*=`, "gim"))];
     assert.equal(assigned.length, 0, `a parameter named $${name} is reassigned (case-insensitively) in runner-installer-qa.ps1`);
+  }
+});
+
+// ---- the stand-in executable, the session/recovery scenarios and the diagnostics ----
+const standInSource = text.match(/\$standInSource = @'\r?\n([\s\S]*?)\r?\n'@/)?.[1];
+
+test("the stand-in replaces the powershell.exe copies: compiled once with Windows PowerShell 5.1, copied to both names", () => {
+  assert.ok(standInSource, "the C# source is a here-string in the script");
+  assert.doesNotMatch(code, /Copy-Item -LiteralPath \$ps\b|\$ps = Join-Path/);
+  assert.match(code, /\$winPs = Join-Path \$env:SystemRoot 'System32\\WindowsPowerShell\\v1\.0\\powershell\.exe'/, "powershell.exe is called explicitly: the script may run under pwsh 7");
+  assert.match(code, /& \$winPs -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition[^"]*-OutputType ConsoleApplication -OutputAssembly '\$standInExe'"/);
+  assert.match(code, /if \(\$compileExit -ne 0 -or -not \(Test-Path -LiteralPath \$standInExe\)\) \{ throw/, "a failed compile stops the run");
+  assert.equal([...code.matchAll(/Add-Type /g)].length, 1, "compiled once");
+  assert.match(code, /Copy-Item -LiteralPath \$standInExe -Destination \$t/);
+  assert.match(code, /if \(\$v -eq 'v2'\) \{ \[IO\.File\]::AppendAllText\(\$t, 'x'\) \}/, "v2 still differs from v1 by one appended byte");
+});
+
+test("Hold starts the stand-in without arguments, which makes it sleep", () => {
+  const hold = code.match(/function Hold\(\$exe\) \{[\s\S]*?\n\}/)[0];
+  assert.match(hold, /Start-Process -FilePath \$exe -PassThru -WindowStyle Hidden/);
+  assert.doesNotMatch(hold, /ArgumentList|Start-Sleep 600|-NoProfile/);
+  assert.match(standInSource, /Thread\.Sleep\(600000\)/);
+});
+
+test("Install and Unins print the last 40 lines of Setup's log whenever the exit code is non-zero", () => {
+  const show = code.match(/function Show-SetupLog[\s\S]*?\n\}/)[0];
+  assert.match(show, /if \(\$setupExit -eq 0 -and -not \$Always\) \{ return \}/);
+  assert.match(show, /Write-Host "--- Setup log tail \(last 40 lines of \$log\), exit code \$setupExit ---"/);
+  assert.match(show, /Get-Content -LiteralPath \$log -Tail 40/);
+  assert.match(show, /Setup wrote no log file/);
+  assert.doesNotMatch(show, /^\s*"/m, "it prints with Write-Host only, so Install and Unins still return just the exit code");
+  for (const fn of ["Install", "Unins"]) {
+    const body = code.match(new RegExp(`function ${fn}\\(.*?\\{[\\s\\S]*?\\n\\}`))[0];
+    assert.match(body, /Show-SetupLog \$log \$exitCode/, fn);
+    assert.match(body, /\$exitCode\s*\n\}$/, `${fn} returns the exit code last`);
+  }
+});
+
+test("an open session must refuse the upgrade (exit 7), change nothing, and the same upgrade then succeeds", () => {
+  const a = code.slice(code.indexOf("standin-sessions.txt'"), code.indexOf("A: uninstall with the app running"));
+  assert.match(a, /Set-Content -LiteralPath \$sessionsFile/);
+  assert.match(a, /Check \(\(\(\(& \$srvExe status\) -join ' '\) -match '\^running; endpoint '\) -and/, "precondition: the stand-in reports the session");
+  assert.match(a, /\$code = Install \$setup\.v2 "\$work\\a-upgrade-sessions\.log" -ShowLog\n\s+Check \(\$code -eq 7\)/);
+  assert.match(a, /Check \(\(\(Hash \$appExe\) -eq \$v1\.app\) -and \(\(Hash \$srvExe\) -eq \$v1\.srv\)\) 'A: the session refusal replaced neither exe'/);
+  assert.match(a, /Check \(DataIntact\) 'A: data folder identical after the session refusal'/);
+  const removeAt = a.indexOf("Remove-Item -LiteralPath $sessionsFile");
+  assert.ok(removeAt > a.indexOf("session refusal") && removeAt < a.indexOf("a-upgrade.log"), "the file is removed before the successful upgrade");
+  assert.match(a, /Check \(\(Install \$setup\.v2 "\$work\\a-upgrade\.log"\) -eq 0\) 'A: upgrade succeeds once nothing runs'/);
+  assert.match(a, /Check \(\(\(Hash \$appExe\) -ne \$v1\.app\) -and \(\(Hash \$srvExe\) -ne \$v1\.srv\)\) 'A: both exes were replaced'/);
+});
+
+test("recovery evidence: previous holds the v1 pair, copying it back restores v1 with data intact, then v2 installs again", () => {
+  const r = code.slice(code.indexOf("$prevApp = "), code.indexOf("A: uninstall with the app running") );
+  assert.match(r, /\$prevApp = Join-Path \$app 'previous\\0xenz0-dev-shell\.exe'/);
+  assert.match(r, /\$prevSrv = Join-Path \$app 'previous\\gentle-shell-server\.exe'/);
+  assert.match(r, /\(Hash \$prevApp\) -eq \$v1\.app\) -and \(\(Hash \$prevSrv\) -eq \$v1\.srv\)\) 'A: \{app\}\\previous holds the v1 pair, byte for byte'/);
+  assert.match(r, /Copy-Item -LiteralPath \$prevApp -Destination \$appExe -Force\n\s+Copy-Item -LiteralPath \$prevSrv -Destination \$srvExe -Force/);
+  assert.match(r, /'A: manual recovery from \{app\}\\previous put the v1 pair back'/);
+  assert.match(r, /Check \(DataIntact\) 'A: data folder identical after the manual recovery'/);
+  assert.match(r, /Check \(\(Install \$setup\.v2 "\$work\\a-upgrade-again\.log"\) -eq 0\) 'A: upgrade to v2 again after the recovery succeeds'/);
+  assert.match(r, /'A: the installed pair is v2 again'/);
+});
+
+test("cleanup kills only what the script started, waits, and retries the folder deletes", () => {
+  const fin = code.slice(code.indexOf("finally {"));
+  assert.match(fin, /foreach \(\$p in \$started\) \{ Release \$p \}\n\s+Start-Sleep -Seconds 2/);
+  assert.equal([...fin.matchAll(/for \(\$i = 0; \$i -lt 5 -and \(Test-Path -LiteralPath \$(data|work)\)/g)].length, 2, "data (if created) and work are retried");
+  assert.match(fin, /Remove-Item -LiteralPath \$work -Recurse -Force/);
+  assert.match(fin, /could not remove \$work/);
+});
+
+// The stand-in's real behaviour, compiled here with Windows PowerShell 5.1 into a temp folder. Compiling and running a
+// 20-line console program is the only thing executed; no installer, no Setup, no server.
+test("the stand-in behaves as specified: status, list --json, a session file, anything else sleeps", win, () => {
+  const dir = mkdtempSync(join(tmpdir(), "standin-"));
+  try {
+    const cs = join(dir, "standin.cs");
+    const exe = join(dir, "standin.exe");
+    writeFileSync(cs, standInSource);
+    const compile = ps(["-Command", `Add-Type -TypeDefinition ([IO.File]::ReadAllText('${cs}')) -OutputType ConsoleApplication -OutputAssembly '${exe}'`]);
+    assert.equal(compile.status, 0, compile.stdout + compile.stderr);
+    const run = (args, timeout = 20000) => spawnSync(exe, args, { encoding: "utf8", timeout });
+    let r = run(["status"]);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout.trim(), "not running (stand-in)");
+    r = run(["list", "--json"]);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout.trim(), "[]");
+    writeFileSync(join(dir, "standin-sessions.txt"), "x");
+    r = run(["status"]);
+    assert.equal(r.status, 0);
+    assert.match(r.stdout, /^running; endpoint stand-in; 1 session\(s\)\r?\n {2}\S/);
+    r = run(["list", "--json"]);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout.trim(), '[{"id":"s1"}]');
+    for (const args of [[], ["serve"], ["status", "x"], ["list"]]) {
+      r = run(args, 1500);
+      assert.ok(r.error && /ETIMEDOUT/.test(r.error.code), `${JSON.stringify(args)} must keep running (sleep), got status ${r.status}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

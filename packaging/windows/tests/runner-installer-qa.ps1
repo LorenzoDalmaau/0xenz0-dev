@@ -2,9 +2,9 @@
 # real installer and starts processes, so it refuses to do anything unless GITHUB_ACTIONS=true and
 # RUNNER_ENVIRONMENT=github-hosted and RUNNER_TEMP is set. Never run it on a person's computer.
 #
-# STATUS: written but NEVER EXECUTED by its author (no Inno Setup, and installing on the author's host is forbidden).
-# Locally only its guard and syntax are tested (runner-installer-qa.test.mjs). A first runner run is the real test;
-# until then nothing here proves the installer works.
+# STATUS: it only ever runs on a hosted runner (installing on the author's host is forbidden). Locally only its guard,
+# syntax, the stand-in's behaviour and static properties are tested (runner-installer-qa.test.mjs). Only a runner run
+# proves the installer works.
 #
 # Exit codes of this script: 0 all checks passed; 1 a check failed or the script crashed; 2 refused (not a runner);
 # 3 refused because the runner already holds state this QA would touch (a previous install, the data folder, ...).
@@ -22,7 +22,11 @@
 # (the folder the app and Inno's {userappdata} resolve; the APPDATA variable is not what Inno reads, so overriding it
 # would not test the real path). The script REFUSES (3) if that folder, the product's uninstall key or its HKCU
 # marker key already exist, creates the folder itself, and removes only what it created. The product exes are
-# stand-ins: copies of powershell.exe. Everything else lives in a fresh folder under RUNNER_TEMP.
+# stand-ins: ONE tiny console exe (C# in $standInSource, compiled once with Windows PowerShell 5.1) copied to both
+# names. It answers Setup's read-only session check the way the real server does: `status` -> `not running ...`,
+# `list --json` -> `[]`, or, when standin-sessions.txt sits next to it, `running; endpoint ...` and one session.
+# Any other arguments (or none) make it sleep for ten minutes, which is how a running app or server is simulated.
+# Everything else lives in a fresh folder under RUNNER_TEMP.
 param(
   [Parameter(Mandatory)][string]$Iscc,
   [Parameter(Mandatory)][string]$IconFile,
@@ -38,7 +42,7 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $Installer) { $Installer = Join-Path $here '..\installer.iss' }
 
 # Number of Check calls a complete run makes. A run that ends with fewer (or more) did not test what it claims.
-$ExpectedChecks = 79
+$ExpectedChecks = 88
 $AppId = '{0CC41F5A-4A0F-426C-AACC-A19FD99CBED9}'
 $UninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\${AppId}_is1"
 $MarkerKey = 'HKCU:\Software\0xenz0-dev'
@@ -80,14 +84,29 @@ function Run([string]$exe, [string[]]$arguments) {
   $proc.ExitCode
 }
 function Silent { @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') }
-function Install($exe, $log) { Run $exe ((Silent) + @("/DIR=`"$app`"", "/LOG=`"$log`"")) }
+# Setup's own reason for a non-zero exit: the last lines of its /LOG file (Write-Host, so the function still returns only the exit code).
+function Show-SetupLog([string]$log, [int]$setupExit, [switch]$Always) {
+  if ($setupExit -eq 0 -and -not $Always) { return }
+  Write-Host "--- Setup log tail (last 40 lines of $log), exit code $setupExit ---"
+  if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 40 | ForEach-Object { Write-Host "  $_" } }
+  else { Write-Host '  (Setup wrote no log file)' }
+  Write-Host '--- end of Setup log ---'
+}
+function Install($exe, $log, [switch]$ShowLog) {
+  $exitCode = Run $exe ((Silent) + @("/DIR=`"$app`"", "/LOG=`"$log`""))
+  Show-SetupLog $log $exitCode -Always:$ShowLog
+  $exitCode
+}
 function Unins($log) {
   $found = @(Get-ChildItem -LiteralPath $app -Filter 'unins*.exe' -ErrorAction SilentlyContinue)
   if ($found.Count -ne 1) { throw "expected exactly one uninstaller in $app, found $($found.Count)" }
-  Run $found[0].FullName ((Silent) + @("/LOG=`"$log`""))
+  $exitCode = Run $found[0].FullName ((Silent) + @("/LOG=`"$log`""))
+  Show-SetupLog $log $exitCode
+  $exitCode
 }
 function Hold($exe) {
-  $p = Start-Process -FilePath $exe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 600' -PassThru -WindowStyle Hidden
+  # The stand-in sleeps when started without arguments: that is a running app or server.
+  $p = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
   [void]$started.Add($p)
   Start-Sleep -Seconds 2
   $p
@@ -135,6 +154,38 @@ function Edited-PathScenario([string]$name, $synthetic, $expectedInstalled, [str
   Check (Test-PathStateEqual $now $expectedFinal) "${name}: uninstall removed only the installer's entry, exactly (existence, type, value): expected $(Format-PathState $expectedFinal), now $(Format-PathState $now)"
   Check (DataIntact) "${name}: data folder identical after uninstall"
 }
+# The one stand-in exe (see the header). Kept free of anything but the three behaviours the installer QA needs.
+$standInSource = @'
+using System;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+public static class StandIn
+{
+    public static int Main(string[] args)
+    {
+        string dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        bool sessions = File.Exists(Path.Combine(dir, "standin-sessions.txt"));
+        if (args.Length == 1 && args[0] == "status")
+        {
+            if (sessions)
+            {
+                Console.WriteLine("running; endpoint stand-in; 1 session(s)");
+                Console.WriteLine("  s1 stand-in session");
+            }
+            else Console.WriteLine("not running (stand-in)");
+            return 0;
+        }
+        if (args.Length == 2 && args[0] == "list" && args[1] == "--json")
+        {
+            Console.WriteLine(sessions ? "[{\"id\":\"s1\"}]" : "[]");
+            return 0;
+        }
+        Thread.Sleep(600000);
+        return 0;
+    }
+}
+'@
 function St($kind, $value) { [pscustomobject]@{ Exists = $true; Kind = $kind; Value = $value } }
 $origState = Get-PathState $pathBackend
 $origPath = Get-PathValue $origState
@@ -142,13 +193,23 @@ $crashed = $false
 try {
   New-Item -ItemType Directory -Force $work | Out-Null
   # --- build two versions with the real script; the compiler output is kept and shown ---
-  $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  # --- the stand-in: compiled once with Windows PowerShell 5.1 (this script may itself run under pwsh 7) ---
+  $winPs = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $standInDir = Join-Path $work 'standin'
+  New-Item -ItemType Directory -Force $standInDir | Out-Null
+  $standInCs = Join-Path $standInDir 'standin.cs'
+  $standInExe = Join-Path $standInDir 'standin.exe'
+  [IO.File]::WriteAllText($standInCs, $standInSource)
+  $compile = & $winPs -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$standInCs')) -OutputType ConsoleApplication -OutputAssembly '$standInExe'" 2>&1
+  $compileExit = $LASTEXITCODE
+  "--- stand-in compile (exit $compileExit) ---"; $compile | ForEach-Object { "$_" }
+  if ($compileExit -ne 0 -or -not (Test-Path -LiteralPath $standInExe)) { throw 'the stand-in executable could not be compiled' }
   $setup = @{}
   foreach ($v in 'v1', 'v2') {
     New-Item -ItemType Directory -Force (Join-Path $work $v) | Out-Null
     foreach ($n in '0xenz0-dev-shell.exe', 'gentle-shell-server.exe') {
       $t = Join-Path $work "$v\$n"
-      Copy-Item -LiteralPath $ps -Destination $t
+      Copy-Item -LiteralPath $standInExe -Destination $t
       if ($v -eq 'v2') { [IO.File]::AppendAllText($t, 'x') }
     }
     $out = & $Iscc "/DAppVersion=$($v.Substring(1)).0.0" "/DSourceExe=$work\$v\0xenz0-dev-shell.exe" "/DServerExe=$work\$v\gentle-shell-server.exe" "/DOutputDir=$work\out$v" "/DIconFile=$IconFile" $Installer 2>&1
@@ -194,10 +255,33 @@ try {
   Preflight-Refusal $p $v1 'A upgrade (app)'
   Release $p
 
+  # An open session (the stand-in server reports one while standin-sessions.txt sits next to it): Setup must refuse.
+  # Exit 7 is Inno's code for a refused PrepareToInstall; the log tail is printed in full so the reason is visible.
+  # The same upgrade succeeds below once the file is gone, so the only difference between the two runs is the session.
+  $sessionsFile = Join-Path $app 'standin-sessions.txt'
+  'one session' | Set-Content -LiteralPath $sessionsFile
+  Check ((((& $srvExe status) -join ' ') -match '^running; endpoint ') -and ((& $srvExe list --json) -join '' -ceq '[{"id":"s1"}]')) 'A: precondition, the stand-in server reports an open session'
+  $code = Install $setup.v2 "$work\a-upgrade-sessions.log" -ShowLog
+  Check ($code -eq 7) "A: upgrade with an open session exits exactly 7 (got $code)"
+  Check (((Hash $appExe) -eq $v1.app) -and ((Hash $srvExe) -eq $v1.srv)) 'A: the session refusal replaced neither exe'
+  Check (DataIntact) 'A: data folder identical after the session refusal'
+  Remove-Item -LiteralPath $sessionsFile -Force
+
   Check ((Install $setup.v2 "$work\a-upgrade.log") -eq 0) 'A: upgrade succeeds once nothing runs'
   Check (((Hash $appExe) -ne $v1.app) -and ((Hash $srvExe) -ne $v1.srv)) 'A: both exes were replaced'
   Check (DataIntact) 'A: data folder identical after upgrade'
   $v2 = @{ app = Hash $appExe; srv = Hash $srvExe }
+
+  # The documented recovery: {app}\previous holds the v1 pair; copying it back (nothing running) restores v1.
+  $prevApp = Join-Path $app 'previous\0xenz0-dev-shell.exe'
+  $prevSrv = Join-Path $app 'previous\gentle-shell-server.exe'
+  Check ((Test-Path $prevApp) -and (Test-Path $prevSrv) -and ((Hash $prevApp) -eq $v1.app) -and ((Hash $prevSrv) -eq $v1.srv)) 'A: {app}\previous holds the v1 pair, byte for byte'
+  Copy-Item -LiteralPath $prevApp -Destination $appExe -Force
+  Copy-Item -LiteralPath $prevSrv -Destination $srvExe -Force
+  Check (((Hash $appExe) -eq $v1.app) -and ((Hash $srvExe) -eq $v1.srv)) 'A: manual recovery from {app}\previous put the v1 pair back'
+  Check (DataIntact) 'A: data folder identical after the manual recovery'
+  Check ((Install $setup.v2 "$work\a-upgrade-again.log") -eq 0) 'A: upgrade to v2 again after the recovery succeeds'
+  Check (((Hash $appExe) -eq $v2.app) -and ((Hash $srvExe) -eq $v2.srv)) 'A: the installed pair is v2 again'
 
   $p = Hold $appExe
   Check ((-not $p.HasExited) -and (Locked $appExe)) 'A: precondition, the app exe is locked before uninstalling'
@@ -258,6 +342,7 @@ catch {
 finally {
   # Best-effort, bounded cleanup on every path. Only processes started above are touched.
   foreach ($p in $started) { Release $p }
+  Start-Sleep -Seconds 2
   try {
     $leftover = @(Get-ChildItem -LiteralPath $app -Filter 'unins*.exe' -ErrorAction SilentlyContinue)
     if ($leftover.Count -eq 1) { Run $leftover[0].FullName ((Silent)) | Out-Null }
@@ -265,8 +350,13 @@ finally {
   try { Restore-PathState $pathBackend $origState } catch { "cleanup: could not restore PATH: $($_.Exception.Message)" }
   try { if (Test-Path $MarkerKey) { Remove-Item $MarkerKey -Recurse -Force } } catch {}
   try { if (Test-Path $UninstallKey) { Remove-Item $UninstallKey -Recurse -Force } } catch {}
-  if ($createdData) { try { Remove-Item -LiteralPath $data -Recurse -Force } catch { "cleanup: could not remove $data" } }
-  try { Remove-Item -LiteralPath $work -Recurse -Force } catch { "cleanup: could not remove $work" }
+  # Retried: a just-released process or a self-deleting uninstaller can hold a file for a moment.
+  if ($createdData) {
+    for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $data); $i++) { try { Remove-Item -LiteralPath $data -Recurse -Force } catch { Start-Sleep -Seconds 3 } }
+    if (Test-Path -LiteralPath $data) { "cleanup: could not remove $data" }
+  }
+  for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $work); $i++) { try { Remove-Item -LiteralPath $work -Recurse -Force } catch { Start-Sleep -Seconds 3 } }
+  if (Test-Path -LiteralPath $work) { "cleanup: could not remove $work" }
 }
 if (-not (Test-PathStateEqual (CurPath) $origState)) { [void]$failures.Add("PATH was not restored exactly: original $(Format-PathState $origState), now $(Format-PathState (CurPath))") }
 if (-not $crashed -and $script:checks -ne $ExpectedChecks) {
